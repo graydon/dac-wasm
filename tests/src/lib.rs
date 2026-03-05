@@ -96,3 +96,5 @@ mod test_fuzz_memory;
 mod test_wat_lexer;
 #[cfg(test)]
 mod test_wat_parse_types;
+#[cfg(test)]
+mod test_wat_parse_instr;

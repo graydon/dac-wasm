@@ -29,18 +29,18 @@ pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize),
 fn mem_instr(kw: &str) -> Option<(fn(MemArg) -> Instruction, u32)> {
     use Instruction::*;
     let pair: (fn(MemArg) -> Instruction, u32) = match kw {
-        "i32.load" => (I32Load, 4), "i64.load" => (I64Load, 8),
-        "f32.load" => (F32Load, 4), "f64.load" => (F64Load, 8),
-        "i32.load8_s"  => (I32Load8S, 1),  "i32.load8_u"  => (I32Load8U, 1),
-        "i32.load16_s" => (I32Load16S, 2), "i32.load16_u" => (I32Load16U, 2),
-        "i64.load8_s"  => (I64Load8S, 1),  "i64.load8_u"  => (I64Load8U, 1),
-        "i64.load16_s" => (I64Load16S, 2), "i64.load16_u" => (I64Load16U, 2),
-        "i64.load32_s" => (I64Load32S, 4), "i64.load32_u" => (I64Load32U, 4),
-        "i32.store"   => (I32Store, 4),  "i64.store"   => (I64Store, 8),
-        "f32.store"   => (F32Store, 4),  "f64.store"   => (F64Store, 8),
-        "i32.store8"  => (I32Store8, 1), "i32.store16" => (I32Store16, 2),
-        "i64.store8"  => (I64Store8, 1), "i64.store16" => (I64Store16, 2),
-        "i64.store32" => (I64Store32, 4),
+        "i32.load" => (I32Load, 2), "i64.load" => (I64Load, 3),
+        "f32.load" => (F32Load, 2), "f64.load" => (F64Load, 3),
+        "i32.load8_s"  => (I32Load8S, 0),  "i32.load8_u"  => (I32Load8U, 0),
+        "i32.load16_s" => (I32Load16S, 1), "i32.load16_u" => (I32Load16U, 1),
+        "i64.load8_s"  => (I64Load8S, 0),  "i64.load8_u"  => (I64Load8U, 0),
+        "i64.load16_s" => (I64Load16S, 1), "i64.load16_u" => (I64Load16U, 1),
+        "i64.load32_s" => (I64Load32S, 2), "i64.load32_u" => (I64Load32U, 2),
+        "i32.store"   => (I32Store, 2),  "i64.store"   => (I64Store, 3),
+        "f32.store"   => (F32Store, 2),  "f64.store"   => (F64Store, 3),
+        "i32.store8"  => (I32Store8, 0), "i32.store16" => (I32Store16, 1),
+        "i64.store8"  => (I64Store8, 0), "i64.store16" => (I64Store16, 1),
+        "i64.store32" => (I64Store32, 2),
         _ => return None,
     };
     Some(pair)
@@ -70,15 +70,27 @@ fn read_memarg(rest: &[Token], natural: u32) -> (MemArg, usize) {
 }
 
 fn parse_block_type(rest: &[Token]) -> (BlockType, usize) {
-    if let Some(Token::Keyword(k)) = rest.first() {
-        let bt = match k.as_str() {
-            "i32" => BlockType::Value(ValueType::I32),
-            "i64" => BlockType::Value(ValueType::I64),
-            "f32" => BlockType::Value(ValueType::F32),
-            "f64" => BlockType::Value(ValueType::F64),
-            _ => return (BlockType::Empty, 0),
-        };
-        return (bt, 1);
+    // (result <valtype>)
+    if rest.len() >= 4 {
+        if let (Token::LParen, Token::Keyword(k), Token::RParen) =
+            (&rest[0], &rest[1], &rest[3])
+        {
+            if k == "result" {
+                let vt = match &rest[2] {
+                    Token::Keyword(v) => match v.as_str() {
+                        "i32" => Some(ValueType::I32),
+                        "i64" => Some(ValueType::I64),
+                        "f32" => Some(ValueType::F32),
+                        "f64" => Some(ValueType::F64),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(vt) = vt {
+                    return (BlockType::Value(vt), 4);
+                }
+            }
+        }
     }
     (BlockType::Empty, 0)
 }

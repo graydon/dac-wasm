@@ -17,19 +17,40 @@ fn read_u32(tokens: &[Token]) -> Result<u32, DecodeError> {
 }
 
 fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
-    match kw_at(tokens, 0) {
-        Some("i32") => (BlockType::Value(ValueType::I32), 1),
-        Some("i64") => (BlockType::Value(ValueType::I64), 1),
-        Some("f32") => (BlockType::Value(ValueType::F32), 1),
-        Some("f64") => (BlockType::Value(ValueType::F64), 1),
-        _ => (BlockType::Empty, 0),
+    // (result <valtype>)
+    if tokens.len() >= 4 {
+        if let (Token::LParen, Token::Keyword(k), Token::RParen) =
+            (&tokens[0], &tokens[1], &tokens[3])
+        {
+            if k == "result" {
+                let vt = match &tokens[2] {
+                    Token::Keyword(v) => match v.as_str() {
+                        "i32" => Some(ValueType::I32),
+                        "i64" => Some(ValueType::I64),
+                        "f32" => Some(ValueType::F32),
+                        "f64" => Some(ValueType::F64),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(vt) = vt {
+                    return (BlockType::Value(vt), 4);
+                }
+            }
+        }
     }
+    (BlockType::Empty, 0)
 }
 
 fn natural_align(kw: &str) -> u32 {
-    if kw.contains("8") { 1 } else if kw.contains("16") { 2 }
-    else if kw.contains("32") && kw.starts_with("i64") { 4 }
-    else if kw.starts_with("i32") || kw.starts_with("f32") { 4 } else { 8 }
+    match kw {
+        "i32.load" | "i32.store" | "f32.load" | "f32.store" | "i64.load32_s"
+        | "i64.load32_u" | "i64.store32" => 2,
+        "i64.load" | "i64.store" | "f64.load" | "f64.store" => 3,
+        "i32.load16_s" | "i32.load16_u" | "i32.store16" | "i64.load16_s" | "i64.load16_u"
+        | "i64.store16" => 1,
+        _ => 0, // 8-bit loads/stores
+    }
 }
 
 fn parse_memarg(tokens: &[Token], nat: u32) -> (MemArg, usize) {
