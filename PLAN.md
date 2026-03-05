@@ -14,9 +14,10 @@ differences between implementations.
 
 Make one rust workspace and create 3 crates w1, w2 and w3. 
 
-The general specification of wasm MVP is in the spec/ directory, but there are
-lots of things not entirely spelled out there and you will need to make lots of
-choices to make any implementation.
+The general specification of wasm MVP is in the spec/ directory, and a further
+snapshot of the source to the wasm 1.0 core spec submitted to the W3C is in
+spec/core, but there are lots of things not entirely spelled out there and you
+will need to make lots of choices to make any implementation.
 
 Your strategy for implementation will be to run in a loop:
 
