@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 46)
+## Current State (as of iteration 47)
 
-**541 differential tests pass across 46 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), and exec.rs refactor (iter 46). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: more stress tests, optional validation, and minor cleanup.
+**553 differential tests pass across 47 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), exec.rs refactor (iter 46), and comprehensive stress tests (iter 47). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: optional validation and minor cleanup.
 
 ## Project Structure
 
@@ -70,6 +70,7 @@
 | 44 | WAT folded s-expressions + folded init expressions | 533 |
 | 45 | WAT name resolution ($name → index) | 541 |
 | 46 | Refactor: extract exec_call.rs from exec.rs | 541 |
+| 47 | WAT stress tests + start-function e2e | 553 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -114,8 +115,8 @@ Each crate has 46–48 source files in `src/`:
 - [x] **Folded s-expressions** — e.g. `(i32.add (i32.const 1) (i32.const 2))` (iter 44)
 - [x] **Folded init expressions** — e.g. `(global (mut i32) (i32.const 0))` (iter 44)
 - [x] Start function parsing (`(start N)` in module parser, tested in parse tests)
-- [ ] **Named identifiers** (`$name` references → numeric indices) — NOT supported (indices only)
-- [ ] **Start function WAT execution test** — parsing works but no end-to-end run_start test via WAT
+- [x] **Named identifiers** (`$name` → numeric indices) — iter 45
+- [x] **Start function WAT execution test** — iter 47
 
 ### Multi-value Returns
 - Not an MVP-1.0 requirement (post-MVP extension); runtime already handles N-ary results via `Vec<Value>` / `return_arity`, so structural support exists if needed later.
@@ -127,20 +128,14 @@ Each crate has 46–48 source files in `src/`:
 
 | Gap | Impact | Effort | Notes |
 |-----|--------|--------|-------|
-| Name resolution (`$name` → index) | **High** — biggest WAT usability gap; module parser already skips `$id` tokens but discards them | Medium — add a name map per namespace (func/type/local/global/memory/table) during parse, resolve references in a second pass or inline | Touches `wat_parse_module.rs`, `wat_parse_fields.rs`, `wat_parse_instr.rs` |
-| exec.rs refactor | **Low** (hygiene) — 452–494 lines, over 400-line target | Small — extract `call_function()` + stack helpers → `exec_call.rs` | Deferred twice; no behavior change |
-| WAT start-function execution test | **Low** — parsing already works, just missing e2e coverage | Tiny — one test in `test_wat_exec.rs` | |
-| More WAT stress tests | **Low-Medium** — current 39 WAT exec tests cover basics + folded but miss nested blocks, multi-function interplay, complex globals | Small per test | |
 | Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
+| WAT inline exports | **Low** — `(func (export "name") ...)` abbreviation | Small | Syntactic sugar only |
+| WAT multi-result blocks | **Low** — post-MVP extension | Medium | Runtime already supports N-ary results |
 
 ## Files Over Target
 
 ### Must refactor (>400 lines, not declarative)
-| File | Lines | Action |
-|------|-------|--------|
-| w1/src/exec.rs | 452 | Extract `call_function()` + stack helpers → `exec_call.rs` |
-| w2/src/exec.rs | 494 | Same |
-| w3/src/exec.rs | 494 | Same |
+None — all exec.rs files refactored in iter 46.
 
 ### Acceptable (declarative enums/tables)
 | File | Lines | Reason |
@@ -163,11 +158,11 @@ Each crate has 46–48 source files in `src/`:
 | w1/src/wat_parse_instr.rs | 260 |
 | w3/src/wat_parse_fields.rs | 258 |
 
-## Next Task: iter 45 — survey needed
+## Next Task: iter 48 — survey needed
 
 Run survey to determine highest-value next task. Top candidates:
-- **Name resolution** (`$name` → index) — biggest remaining WAT usability gap
-- **exec.rs refactor** — still over target at 452-494 lines
-- **WAT start-function execution test** — tiny gap
-- **More stress tests** — improve coverage
+- **Validation / type-checking** — large, low priority
+- **WAT inline exports** — syntactic sugar
+- **Additional edge-case stress tests** — further coverage
+- **WAT label names for br/br_if** — `br $label` support
 

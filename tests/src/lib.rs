@@ -110,3 +110,5 @@ mod test_wat_call_indirect;
 mod test_wat_folded;
 #[cfg(test)]
 mod test_wat_names;
+#[cfg(test)]
+mod test_wat_stress;
