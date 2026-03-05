@@ -69,7 +69,7 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 
 ### Binary Decoding
 - [x] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
-- [ ] Section parsing (id + payload_len + payload)
+- [x] Section parsing (id + payload_len + payload)
 - [ ] Type section decoding
 - [ ] Import section decoding
 - [ ] Function section decoding
@@ -125,25 +125,34 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [ ] Memory tests
 - [ ] Trap behavior tests
 
+### Iteration 3 — Section Parsing (COMPLETE, commit a771da9)
+All three crates implement `sections.rs` with:
+
+- **SectionId** enum: Custom=0, Type=1, Import=2, Function=3, Table=4, Memory=5, Global=6, Export=7, Start=8, Element=9, Code=10, Data=11
+- **RawSection** struct: id + payload bytes
+- **parse_sections()**: reads section headers (id + payload_len), extracts payload, validates ordering (known sections ascending, no duplicates, custom sections anywhere), bounds checking
+- **parse_module()**: validates header then parses sections
+
+**Differential tests** (76 tests total, all passing): `test_sections.rs` added — covering empty module, single/multiple sections, ordering violations, duplicates, custom sections, truncation, payload bounds.
+
 ## Next Task
 
-**Iteration 3 — Section Parsing**
+**Iteration 4 — Type Section Decoding**
 
-Add a `sections.rs` module (or extend `binary.rs`) in each crate implementing:
+Add type section decoding to each crate (new module or extend `sections.rs`) that parses a Type section payload into `Vec<FuncType>`:
 
-1. **RawSection struct** — `RawSection { id: u8, payload: &[u8] }` (or owned equivalent) representing one parsed section with its ID and raw payload bytes.
-2. **SectionId enum/constants** — Custom=0, Type=1, Import=2, Function=3, Table=4, Memory=5, Global=6, Export=7, Start=8, Element=9, Code=10, Data=11. Unknown IDs > 11 should be an error.
-3. **parse_sections()** — given a byte slice starting after the 8-byte module header, iterate through sections by reading `id` (varuint7) + `payload_len` (varuint32) + payload bytes. Return `Vec<RawSection>` or error.
-4. **Section ordering validation** — known sections (1–11) must appear in ascending order of ID; each known section may appear at most once. Custom sections (id=0) may appear anywhere and multiple times. Out-of-order or duplicate known sections → error.
-5. **Payload bounds checking** — if `payload_len` extends past end of input, return error. The end of the last section must coincide with the end of the byte slice.
+1. **decode_type_section(payload: &[u8]) → Result<Vec<FuncType>, DecodeError>** — reads count (varuint32), then for each entry: form byte (must be 0x60 for `func`), param_count (varuint32), param types (each a value_type byte), return_count (varuint32), return types (each a value_type byte). MVP restricts return_count ≤ 1.
+2. **Validation** — form byte must be 0x60; value types must be valid (0x7F–0x7C); return_count > 1 is an error in MVP; payload must be fully consumed (no trailing bytes).
+3. **Integration** — after `parse_module()` yields raw sections, the Type section (id=1) payload can be passed to this decoder.
 
-All three implementations must produce identical results for identical inputs. Differential tests should cover:
-- Empty module (header only, no sections) → empty vec
-- Single known section (e.g., Type section with dummy payload)
-- Multiple sections in correct order
-- Out-of-order known sections → error
-- Duplicate known section → error
-- Custom sections interspersed freely
-- Payload length exceeding available bytes → error
-- Truncated section header → error
-- All 11 known section IDs present in order
+All three implementations must produce identical `Vec<FuncType>` for identical payloads. Differential tests should cover:
+- Empty type section (count=0) → empty vec
+- Single function type: () → i32
+- Multiple function types with various param/return combos
+- Function type with no params and no returns
+- Multi-param function type: (i32, i64) → f64
+- Invalid form byte (not 0x60) → error
+- Invalid value type byte → error
+- return_count > 1 → error (MVP restriction)
+- Truncated payload → error
+- Extra trailing bytes → error
