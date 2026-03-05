@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 406ee28 on dev branch)
+## Current State (as of commit bbc0f86 on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 386 differential tests pass across 26 iterations. Each crate (w1/w2/w3) has 37 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards and start function invocation are now implemented and tested.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 390 differential tests pass across 27 iterations. Each crate (w1/w2/w3) has 37 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and function import resolution during instantiation are now implemented and tested.
 
 ### Completed Iterations
 
@@ -40,6 +40,7 @@
 | 24 | Control flow: Block/Loop/If/Else/End with label stack + Br/BrIf branching; `LabelKind`, `Label` struct, `precompute_targets()`, `exec_br()` helper | `exec.rs` | 373 |
 | 25 | Call/CallIndirect/BrTable: direct calls via `call_function()`, indirect calls with table lookup + type check + `Trap::IndirectCallTypeMismatch`, BrTable jump table; `FuncInstance::Local` gained `locals: Vec<(u32, ValueType)>` field; `instantiate()` takes `module_idx: u32` param | `exec.rs`, `func_instance.rs`, `instantiate.rs` | 383 |
 | 26 | Call stack depth guard (`frames.len() >= 64` → `Trap::CallStackExhausted`) + `run_start()` method on Vm that invokes start function after instantiation; 3 new runtime tests (call_stack_exhausted, start_function_sets_global, no_start_function) | `exec.rs` | 386 |
+| 27 | Function import resolution in `instantiate()`: accepts `imports: &[u32]` (pre-resolved store addrs for function imports), prepends imported func addrs before locally-defined funcs; 4 new tests (import_add_function, import_call_chain, import_missing_trap, import_mixed_multiple) | `instantiate.rs` | 390 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -119,8 +120,11 @@ Each crate has 37 source files in `src/`:
 - [x] **Call stack depth limit**: `call_function()` checks `self.frames.len() >= 64` and returns `Trap::CallStackExhausted`. Added in iter 26.
 - [x] **Start function invocation**: `Vm::run_start(module_idx)` invokes the start function after instantiation. Added in iter 26.
 
-### Import Resolution (NOT STARTED)
-- [ ] **Import section handling**: Imports are decoded (`decode_import.rs` produces `ImportEntry` with module_name/export_name/kind) but `instantiate()` completely ignores module.imports — it does not resolve imported functions, memories, tables, or globals. Supporting imports requires: accepting import values as a parameter to `instantiate()`, pre-pending imported function addrs to `func_addrs`, etc. Not needed if all test modules are self-contained, but required for multi-module linking.
+### Import Resolution (PARTIAL — function imports done, memory/table/global imports not started)
+- [x] **Function import resolution**: `instantiate()` accepts `imports: &[u32]` for pre-resolved function import store addresses. Imported func addrs are prepended before locally-defined funcs. Error on missing imports.
+- [ ] **Memory import resolution**: memory imports decoded but skipped during instantiation.
+- [ ] **Table import resolution**: table imports decoded but skipped during instantiation.
+- [ ] **Global import resolution**: global imports decoded but skipped during instantiation.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
@@ -133,15 +137,15 @@ Each crate has 37 source files in `src/`:
 3. **Dead catch-all arm** — `exec.rs` has `_ => Trap::Other("unimplemented instruction")` which is unreachable. Harmless but could be replaced with `unreachable!()` or removed after adding `#[deny(unreachable_patterns)]`.
 
 ### Missing Features (beyond instruction dispatch)
-4. **Import resolution** — decoded but not wired up during instantiation.
+4. **Memory/table/global import resolution** — function imports work; other import kinds still skipped during instantiation.
 5. **Host function calls** — `FuncInstance::Host` exists but always traps with "not implemented".
 6. **Validation / type checking** — no pre-execution validation pass.
-7. **Multi-module linking** — `Vm` holds `Vec<ModuleInstance>` but there's no API to link exports of one module to imports of another.
+7. **Multi-module linking** — `Vm` holds `Vec<ModuleInstance>` and function imports work, but there's no ergonomic API to link exports of one module to imports of another end-to-end.
 
 ### Test Coverage Gaps
 8. ~~**No test for call stack exhaustion**~~ — FIXED in iter 26. `test_call_stack_exhausted` exercises this.
 9. ~~**No test for start function**~~ — FIXED in iter 26. `test_start_function_sets_global` and `test_no_start_function` cover this.
-10. **No import-related tests** — all test modules are self-contained.
+10. ~~**No import-related tests**~~ — FIXED in iter 27. Function import tests cover resolved calls, chaining, missing-import traps, and mixed imports.
 11. **Edge-case coverage for control flow** — nested block/loop/if combinations, multi-value BrTable with many targets, deeply nested Br targeting outer labels could use more tests.
 12. **Edge-case coverage for memory** — multi-page grow, grow failure (returning -1), boundary access at page edges.
 13. **Edge-case coverage for conversions** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...).
@@ -168,8 +172,10 @@ Each crate has 37 source files in `src/`:
 
 ## Next Steps Priority
 
-1. **Import resolution + basic multi-module linking** (highest impact remaining MVP feature)
-2. Edge-case hardening tests for control flow, memory ops, and conversions
-3. Host function call support
-4. Validation / type checking pass
+1. **Split `exec.rs` control flow into `exec_control.rs`** (exec.rs is 726–769 lines; extracting Block/Loop/If/Else/End/Br/BrIf/BrTable + `exec_br()` + `precompute_targets()` reduces it to ~400 lines and improves maintainability before adding more features)
+2. **Memory/table/global import resolution** in `instantiate()` + tests
+3. **Multi-module linking end-to-end test** via Vm API (module A exports func, module B imports it)
+4. Edge-case hardening tests for control flow, memory ops, and conversions
+5. Host function call support
+6. Validation / type checking pass
 

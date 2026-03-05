@@ -1,35 +1,12 @@
 /// Core execution engine for the WebAssembly MVP interpreter.
 
-use std::collections::HashMap;
-
+use crate::exec_control::{self, Label};
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
 use crate::store::Store;
 use crate::trap::Trap;
 use crate::values::Value;
-
-/// The kind of a structured control flow label.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum LabelKind {
-    Block,
-    Loop,
-    If,
-}
-
-/// A label tracking a structured control flow block on the label stack.
-#[derive(Debug, Clone)]
-pub struct Label {
-    pub kind: LabelKind,
-    /// Branch arity: values carried by `br` to this label (0 for Loop, bt.arity() for Block/If).
-    pub arity: usize,
-    /// Result arity when the block falls through its End instruction.
-    pub block_arity: usize,
-    /// Value stack height when the label was pushed.
-    pub stack_height: usize,
-    /// Instruction index to jump to on branch (End+1 for Block/If, loop-start for Loop).
-    pub continuation: usize,
-}
 
 /// A single activation frame on the call stack.
 #[derive(Debug)]
@@ -40,37 +17,6 @@ pub struct Frame {
     pub instructions: Vec<Instruction>,
     pub return_arity: usize,
     pub labels: Vec<Label>,
-}
-
-/// Precompute branch targets by scanning for matching End/Else for each Block/Loop/If.
-/// Returns (block_end_map, if_else_map).
-fn precompute_targets(
-    instrs: &[Instruction],
-) -> (HashMap<usize, usize>, HashMap<usize, usize>) {
-    let mut block_ends: HashMap<usize, usize> = HashMap::new();
-    let mut if_elses: HashMap<usize, usize> = HashMap::new();
-    let mut stack: Vec<usize> = Vec::new();
-
-    for (i, instr) in instrs.iter().enumerate() {
-        match instr {
-            Instruction::Block(_) | Instruction::Loop(_) | Instruction::If(_) => {
-                stack.push(i);
-            }
-            Instruction::Else => {
-                if let Some(&start) = stack.last() {
-                    if_elses.insert(start, i);
-                }
-            }
-            Instruction::End => {
-                if let Some(start) = stack.pop() {
-                    block_ends.insert(start, i);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    (block_ends, if_elses)
 }
 
 /// The virtual machine state.
@@ -170,7 +116,7 @@ impl Vm {
                 .frames
                 .last()
                 .ok_or_else(|| Trap::Other("no frame to execute".into()))?;
-            precompute_targets(&frame.instructions)
+            exec_control::precompute_targets(&frame.instructions)
         };
 
         loop {
@@ -200,103 +146,45 @@ impl Vm {
                 }
 
                 Instruction::Block(bt) => {
-                    let end_idx = *block_ends.get(&pc).ok_or_else(|| {
-                        Trap::Other("block without matching end".into())
-                    })?;
-                    let arity = bt.arity();
-                    let label = Label {
-                        kind: LabelKind::Block,
-                        arity,
-                        block_arity: arity,
-                        stack_height: self.stack.len(),
-                        continuation: end_idx + 1,
-                    };
-                    self.frames.last_mut().unwrap().labels.push(label);
+                    let stack_len = self.stack.len();
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_block(
+                        &mut frame.labels, stack_len, pc, &block_ends, &bt,
+                    )?;
                 }
 
                 Instruction::Loop(bt) => {
-                    let label = Label {
-                        kind: LabelKind::Loop,
-                        arity: 0,
-                        block_arity: bt.arity(),
-                        stack_height: self.stack.len(),
-                        continuation: pc + 1, // loop start: instruction after the Loop opcode
-                    };
-                    self.frames.last_mut().unwrap().labels.push(label);
+                    let stack_len = self.stack.len();
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_loop(
+                        &mut frame.labels, stack_len, pc, &bt,
+                    );
                 }
 
                 Instruction::If(bt) => {
-                    let cond = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on if".into()))?;
-                    let c = match cond {
-                        Value::I32(v) => v,
-                        _ => return Err(Trap::Other("if condition must be i32".into())),
-                    };
-                    let end_idx = *block_ends.get(&pc).ok_or_else(|| {
-                        Trap::Other("if without matching end".into())
-                    })?;
-                    let arity = bt.arity();
-                    let label = Label {
-                        kind: LabelKind::If,
-                        arity,
-                        block_arity: arity,
-                        stack_height: self.stack.len(),
-                        continuation: end_idx + 1,
-                    };
-                    self.frames.last_mut().unwrap().labels.push(label);
-                    if c == 0 {
-                        // Condition is false: jump to Else body or to End.
-                        let frame_mut = self.frames.last_mut().unwrap();
-                        if let Some(&else_idx) = if_elses.get(&pc) {
-                            frame_mut.pc = else_idx + 1;
-                        } else {
-                            frame_mut.pc = end_idx;
-                        }
-                    }
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_if(
+                        stack, &mut frame.labels, &mut frame.pc,
+                        pc, &block_ends, &if_elses, &bt,
+                    )?;
                 }
 
                 Instruction::Else => {
-                    // If-true body fell through to Else: skip the else body.
-                    let label = self
-                        .frames
-                        .last_mut()
-                        .unwrap()
-                        .labels
-                        .pop()
-                        .ok_or_else(|| Trap::Other("else without label".into()))?;
-                    let arity = label.block_arity;
-                    let sh = label.stack_height;
-                    let cont = label.continuation;
-                    if arity > 0 {
-                        let start = self.stack.len().checked_sub(arity).ok_or_else(|| {
-                            Trap::Other("stack underflow at else".into())
-                        })?;
-                        let results: Vec<Value> = self.stack.drain(start..).collect();
-                        self.stack.truncate(sh);
-                        self.stack.extend(results);
-                    } else {
-                        self.stack.truncate(sh);
-                    }
-                    self.frames.last_mut().unwrap().pc = cont;
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_else(
+                        stack, &mut frame.labels, &mut frame.pc,
+                    )?;
                 }
 
                 Instruction::BrTable { targets, default } => {
-                    let idx_val = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on br_table".into()))?;
-                    let idx = match idx_val {
-                        Value::I32(v) => v as u32,
-                        _ => return Err(Trap::Other("br_table index must be i32".into())),
-                    };
-                    let depth = if (idx as usize) < targets.len() {
-                        targets[idx as usize]
-                    } else {
-                        default
-                    };
-                    self.exec_br(depth)?;
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_br_table(
+                        stack, &mut frame.labels, &mut frame.pc,
+                        &targets, default,
+                    )?;
                 }
 
                 Instruction::Call(func_idx) => {
@@ -372,21 +260,19 @@ impl Vm {
                 }
 
                 Instruction::Br(label_idx) => {
-                    self.exec_br(label_idx)?;
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_br(
+                        stack, &mut frame.labels, &mut frame.pc, label_idx,
+                    )?;
                 }
 
                 Instruction::BrIf(label_idx) => {
-                    let cond = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on br_if".into()))?;
-                    let c = match cond {
-                        Value::I32(v) => v,
-                        _ => return Err(Trap::Other("br_if condition must be i32".into())),
-                    };
-                    if c != 0 {
-                        self.exec_br(label_idx)?;
-                    }
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    exec_control::exec_br_if(
+                        stack, &mut frame.labels, &mut frame.pc, label_idx,
+                    )?;
                 }
 
                 Instruction::I32Const(v) => self.stack.push(Value::I32(v)),
@@ -426,25 +312,12 @@ impl Vm {
                 }
 
                 Instruction::End => {
-                    let label_opt = self.frames.last_mut().unwrap().labels.pop();
-                    if let Some(label) = label_opt {
-                        // Structured block ended by falling through.
-                        let arity = label.block_arity;
-                        let sh = label.stack_height;
-                        if arity > 0 {
-                            let start =
-                                self.stack.len().checked_sub(arity).ok_or_else(|| {
-                                    Trap::Other("stack underflow at end".into())
-                                })?;
-                            let results: Vec<Value> = self.stack.drain(start..).collect();
-                            self.stack.truncate(sh);
-                            self.stack.extend(results);
-                        } else {
-                            self.stack.truncate(sh);
-                        }
-                        // pc is already at end_idx + 1; continue.
-                    } else {
-                        // Function-level End — return from function.
+                    let stack = &mut self.stack;
+                    let frame = self.frames.last_mut().unwrap();
+                    let is_func_end = exec_control::exec_end(
+                        stack, &mut frame.labels,
+                    )?;
+                    if is_func_end {
                         self.frames.pop();
                         return Ok(());
                     }
@@ -606,49 +479,6 @@ impl Vm {
                 }
             }
         }
-    }
-
-    /// Execute a branch to the label at the given depth.
-    fn exec_br(&mut self, label_idx: u32) -> Result<(), Trap> {
-        let frame = self
-            .frames
-            .last()
-            .ok_or_else(|| Trap::Other("no frame for branch".into()))?;
-        let depth = label_idx as usize;
-        let target_idx = frame
-            .labels
-            .len()
-            .checked_sub(1 + depth)
-            .ok_or_else(|| Trap::Other("branch depth exceeds label stack".into()))?;
-        let label = frame.labels[target_idx].clone();
-
-        let arity = label.arity;
-        let sh = label.stack_height;
-
-        // Save top `arity` values, then restore stack to the label's height.
-        if arity > 0 {
-            let start = self.stack.len().checked_sub(arity).ok_or_else(|| {
-                Trap::Other("stack underflow on branch".into())
-            })?;
-            let results: Vec<Value> = self.stack.drain(start..).collect();
-            self.stack.truncate(sh);
-            self.stack.extend(results);
-        } else {
-            self.stack.truncate(sh);
-        }
-
-        let frame_mut = self.frames.last_mut().unwrap();
-        frame_mut.pc = label.continuation;
-
-        if label.kind == LabelKind::Loop {
-            // Keep the loop label; pop only labels above it.
-            frame_mut.labels.truncate(target_idx + 1);
-        } else {
-            // Pop the target label and everything above it.
-            frame_mut.labels.truncate(target_idx);
-        }
-
-        Ok(())
     }
 
     /// Call a function by its store-level address.
