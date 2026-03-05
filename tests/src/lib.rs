@@ -49,4 +49,6 @@ mod test_trap;
 #[cfg(test)]
 mod test_memory;
 #[cfg(test)]
+mod test_global;
+#[cfg(test)]
 mod test_table;
