@@ -63,8 +63,9 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Export section (section 7) — exported definitions
 - [x] Start section (section 8) — start function index
 - [x] Element section (section 9) — table initialization segments
-- [ ] Code section (section 10) — function bodies (locals + bytecode) **(next)**
+- [x] Code section (section 10) — function bodies (locals + bytecode)
 - [x] Data section (section 11) — linear memory initialization segments
+- [ ] Module struct + decode_module() — aggregate all sections into a single parsed module
 - [ ] Custom/Name section (section 0) — ignored by validation
 
 ### Binary Decoding
@@ -79,7 +80,7 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Export section decoding
 - [x] Start section decoding
 - [x] Element section decoding
-- [ ] Code section decoding (function bodies: locals + raw bytecode) **(next)**
+- [x] Code section decoding (function bodies: locals + raw bytecode)
 - [x] Data section decoding
 - [x] Initializer expressions (const + get_global + end)
 
@@ -183,89 +184,95 @@ All three crates implement `decode_element.rs` and `decode_data.rs` with:
 
 **Differential tests** (166 tests total, all passing): `test_decode_element.rs`, `test_decode_data.rs` added.
 
+### Iteration 9 — Code Section (id=10) Decoder (COMPLETE, commit 08ab7f8)
+All three crates implement `decode_code.rs` with:
+
+- **FunctionBody** struct: locals (Vec<(u32, ValueType)>), code (Vec<u8>)
+- **decode_code_section(payload: &[u8]) → Result<Vec<FunctionBody>, DecodeError>** — reads count, then per body: body_size (varuint32), local_count + local entries (count, value_type), raw bytecode bytes, validates end byte (0x0B), validates payload fully consumed.
+
+**Differential tests** (176 tests total, all passing): `test_decode_code.rs` added — covering empty section, minimal body, locals, multi-body, invalid end byte, truncation, bad value_type, trailing bytes.
+
+---
+
+## Current State
+
+**All 11 known section decoders are complete.** The decoding layer can parse every section of an MVP wasm binary into structured Rust types. 176 differential tests passing across w1/w2/w3.
+
+Remaining work toward a full MVP interpreter:
+1. **Module struct** — aggregate all decoded sections into one parsed representation
+2. **Instruction parsing** — decode raw bytecode into structured instruction sequences
+3. **Validation** — type checking, control flow, limits
+4. **Runtime / execution** — stack machine, memory, tables, calls, traps
+
+---
+
 ## Next Task
 
-**Iteration 9 — Code Section (id=10) Decoder: Function Bodies (locals + raw bytecode)**
+**Iteration 10 — Module Struct + `decode_module()` Integration**
 
-The Code section is the largest and most complex section. This iteration keeps the scope minimal: decode each function body into structured locals + raw bytecode bytes. Individual instruction parsing is deferred to a later iteration.
-
-### Spec (BinaryEncoding.md — Code Section + Function Bodies)
-
-```
-code_section:
-  count:  varuint32        — number of function bodies
-  bodies: function_body*   — sequence of function bodies
-
-function_body:
-  body_size:    varuint32      — size of body to follow, in bytes
-  local_count:  varuint32      — number of local entries
-  locals:       local_entry*   — local variable declarations
-  code:         byte*          — bytecode instructions
-  end:          byte (0x0B)    — end opcode terminating the body
-
-local_entry:
-  count:  varuint32     — number of locals of this type
-  type:   value_type    — type byte (0x7f..0x7c)
-```
-
-Key constraints:
-- The `body_size` covers everything after itself (local_count + locals + code + end byte)
-- Bytes consumed for locals are subtracted from body_size to determine code length
-- The last byte of the body must be `0x0B` (End opcode)
-- The count of bodies must match the count from the Function section (id=3), but this is a module-level validation concern — the section decoder just decodes what's in the payload
+The decoding layer has all the pieces; this iteration ties them together. Add a `Module` struct and a top-level `decode_module(bytes: &[u8]) → Result<Module, DecodeError>` that validates the header, parses sections, and dispatches each section's payload to its decoder.
 
 ### New type
 
-Add `FunctionBody` to `types.rs` in each crate:
+Add `Module` to `types.rs` in each crate:
 ```rust
 #[derive(Debug, Clone, PartialEq)]
-pub struct FunctionBody {
-    pub locals: Vec<(u32, ValueType)>,
-    pub code: Vec<u8>,
+pub struct Module {
+    pub types: Vec<FuncType>,
+    pub imports: Vec<ImportEntry>,
+    pub functions: Vec<u32>,         // type indices
+    pub tables: Vec<TableType>,
+    pub memories: Vec<MemoryType>,
+    pub globals: Vec<GlobalEntry>,
+    pub exports: Vec<ExportEntry>,
+    pub start: Option<u32>,
+    pub elements: Vec<ElementSegment>,
+    pub code: Vec<FunctionBody>,
+    pub data: Vec<DataSegment>,
 }
 ```
 
-`locals` is a vec of `(count, type)` pairs from the local entries. `code` is the raw bytecode bytes (the slice between the end of locals and the `0x0B` end byte, inclusive of `0x0B`).
+All fields default to empty/None when the corresponding section is absent.
 
 ### New decoder
 
-Add `decode_code.rs` to each crate with:
+Add `decode_module()` (could live in a new `module.rs` or alongside `sections.rs`) with:
 ```
-decode_code_section(payload: &[u8]) → Result<Vec<FunctionBody>, DecodeError>
+pub fn decode_module(bytes: &[u8]) -> Result<Module, DecodeError>
 ```
 
-Algorithm per body:
-1. Read `body_size` (varuint32) — record reader position
-2. Read `local_count` (varuint32)
-3. For each local entry: read `count` (varuint32), read `type` (value_type byte)
-4. Compute code_len = body_size - (bytes consumed since step 1)
-5. Read `code_len` raw bytes → `code`
-6. Validate last byte == 0x0B, error otherwise
-7. After all bodies, validate payload fully consumed
+Algorithm:
+1. Call `validate_header(bytes)` → advance past 8-byte preamble
+2. Call `parse_sections(&bytes[8..])` → Vec<RawSection>
+3. For each RawSection, match on section id and call the corresponding decoder
+4. Unknown/Custom sections (id=0) are skipped
+5. Populate the Module struct with decoded results
+6. Return the Module
+
+No new validation beyond what individual decoders already do (e.g., no cross-section checks like function count == code count yet — that's a validation concern for a future iteration).
 
 ### Where to put new code
 
-- New file per crate (w1, w2, w3): `decode_code.rs`
-- Updated files per crate: `types.rs` (add `FunctionBody`), `lib.rs` (add `pub mod decode_code`)
-- New test file: `tests/src/test_decode_code.rs`
-- Update `tests/src/lib.rs` to include `test_decode_code`
+- New or updated file per crate (w1, w2, w3): `module.rs` (or extend `sections.rs`)
+- Updated files per crate: `types.rs` (add `Module`), `lib.rs` (add `pub mod module` or re-export `decode_module`)
+- New test file: `tests/src/test_decode_module.rs`
+- Update `tests/src/lib.rs` to include `test_decode_module`
 
-### Differential test plan (~12–16 new tests)
+### Differential test plan (~10–14 new tests)
 
-- Empty code section (count=0) → empty vec
-- Single function body with no locals, minimal code (just `0x0B`)
-- Single function body with one local entry (e.g., 3 × i32)
-- Single function body with multiple local entries
-- Single function body with nontrivial bytecode (a few real opcodes + end)
-- Multiple function bodies
-- Invalid: missing end byte (last byte ≠ 0x0B) → error
-- Invalid: body_size too small (truncated within locals) → error
-- Invalid: body_size too large (extends past payload) → error
-- Invalid: bad value_type in local entry → error
-- Invalid: trailing bytes after all bodies → error
-- Invalid: truncated body_size → error
-- Edge: function body where body_size accounts for multi-byte LEB128 local counts
+- Empty module (just header, no sections) → Module with all fields empty/None
+- Module with only a type section → types populated, rest empty
+- Module with type + function + code sections → cross-check counts match
+- Module with all 11 section types present
+- Module with import + export sections
+- Module with start section → start = Some(idx)
+- Module with data + element sections (memory/table initialization)
+- Invalid: bad magic → error
+- Invalid: bad version → error
+- Invalid: section decode failure propagated through → error
+- Module with custom sections interspersed → custom sections skipped, valid sections decoded
+- Section ordering violation → error propagated from parse_sections
 
 ### Complexity
 
-Follows the same pattern as other decoders (count + loop + validate consumed), with minor added complexity for `body_size` framing. The `body_size` field means we need to track byte offsets within the reader to compute how many code bytes remain. The `BinaryReader` already exposes `.position()` which makes this straightforward. Expect ~50–70 lines of decoder code per crate, ~200–250 lines of tests. Low-medium risk; the byte-offset arithmetic is the only non-trivial part.
+This is a pure integration layer — no new binary decoding logic. The function just wires `parse_sections` to the individual decoders via a match statement. Expect ~40–60 lines of code per crate, ~150–200 lines of tests. Low risk; every component is already tested individually.

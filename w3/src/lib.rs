@@ -19,3 +19,4 @@ pub mod decode_global;
 pub mod decode_element;
 pub mod decode_code;
 pub mod decode_data;
+pub mod module;
