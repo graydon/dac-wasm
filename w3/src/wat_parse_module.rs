@@ -254,8 +254,8 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
                     }
                 }
             }
-            "export" => module.exports.push(parse_export_field(&tok, &mut p)?),
-            "start" => module.start = Some(parse_start_field(&tok, &mut p)?),
+            "export" => module.exports.push(parse_export_field(&tok, &mut p, &names)?),
+            "start" => module.start = Some(parse_start_field(&tok, &mut p, &names)?),
             "elem" => module.elements.push(parse_elem_field(&tok, &mut p)?),
             "data" => module.data.push(parse_data_field(&tok, &mut p)?),
             _ => advance_past_rp(&tok, &mut p), // skip unknown fields

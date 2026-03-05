@@ -5,6 +5,7 @@ use crate::decode_global::GlobalEntry;
 use crate::error::DecodeError;
 use crate::types::*;
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_types::*;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
@@ -34,6 +35,18 @@ pub fn read_u32(tok: &[Token], p: &mut usize) -> Result<u32, DecodeError> {
     match tok.get(*p) {
         Some(Token::UnsignedInt(v)) => { *p += 1; Ok(*v as u32) }
         _ => Err(err("expected u32")),
+    }
+}
+
+fn resolve_or_read_u32(tok: &[Token], p: &mut usize, ns: Namespace, names: &NameContext) -> Result<u32, DecodeError> {
+    match tok.get(*p) {
+        Some(Token::Id(name)) => {
+            match names.resolve(ns, name) {
+                Some(idx) => { *p += 1; Ok(idx) }
+                None => Err(err(&format!("unresolved name: {}", name)))
+            }
+        }
+        _ => read_u32(tok, p)
     }
 }
 
@@ -108,27 +121,27 @@ pub fn parse_global_field(tok: &[Token], p: &mut usize) -> Result<(GlobalEntry, 
     Ok((GlobalEntry { global_type: gt, init }, inline_exports))
 }
 
-pub fn parse_export_field(tok: &[Token], p: &mut usize) -> Result<ExportEntry, DecodeError> {
+pub fn parse_export_field(tok: &[Token], p: &mut usize, names: &NameContext) -> Result<ExportEntry, DecodeError> {
     let name = read_str(tok, p)?;
     match tok.get(*p) { Some(Token::LParen) => *p += 1, _ => return Err(err("expected '('")) }
-    let kind = match tok.get(*p) {
+    let (kind, ns) = match tok.get(*p) {
         Some(Token::Keyword(k)) => match k.as_str() {
-            "func" => { *p += 1; ExternalKind::Function }
-            "table" => { *p += 1; ExternalKind::Table }
-            "memory" => { *p += 1; ExternalKind::Memory }
-            "global" => { *p += 1; ExternalKind::Global }
+            "func" => { *p += 1; (ExternalKind::Function, Namespace::Funcs) }
+            "table" => { *p += 1; (ExternalKind::Table, Namespace::Tables) }
+            "memory" => { *p += 1; (ExternalKind::Memory, Namespace::Memories) }
+            "global" => { *p += 1; (ExternalKind::Global, Namespace::Globals) }
             _ => return Err(err("bad export kind")),
         },
         _ => return Err(err("expected export kind")),
     };
-    let index = read_u32(tok, p)?;
+    let index = resolve_or_read_u32(tok, p, ns, names)?;
     expect_rp(tok, p)?; // close descriptor
     expect_rp(tok, p)?; // close export
     Ok(ExportEntry { name, kind, index })
 }
 
-pub fn parse_start_field(tok: &[Token], p: &mut usize) -> Result<u32, DecodeError> {
-    let idx = read_u32(tok, p)?; expect_rp(tok, p)?; Ok(idx)
+pub fn parse_start_field(tok: &[Token], p: &mut usize, names: &NameContext) -> Result<u32, DecodeError> {
+    let idx = resolve_or_read_u32(tok, p, Namespace::Funcs, names)?; expect_rp(tok, p)?; Ok(idx)
 }
 
 pub fn parse_elem_field(tok: &[Token], p: &mut usize) -> Result<ElementSegment, DecodeError> {
