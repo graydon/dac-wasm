@@ -65,8 +65,8 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Element section (section 9) — table initialization segments
 - [x] Code section (section 10) — function bodies (locals + bytecode)
 - [x] Data section (section 11) — linear memory initialization segments
-- [ ] Module struct + decode_module() — aggregate all sections into a single parsed module
-- [ ] Custom/Name section (section 0) — ignored by validation
+- [x] Module struct + decode_module() — aggregate all sections into a single parsed module
+- [x] Custom/Name section (section 0) — skipped in decode_module
 
 ### Binary Decoding
 - [x] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
@@ -194,85 +194,187 @@ All three crates implement `decode_code.rs` with:
 
 ---
 
+### Iteration 10 — Module Struct + `decode_module()` Integration (COMPLETE, commit 4f15d63)
+All three crates implement `module.rs` with:
+
+- **Module** struct: aggregates all decoded sections (types, imports, functions, tables, memories, globals, exports, start, elements, code, data)
+- **decode_module(bytes: &[u8]) → Result<Module, DecodeError>** — validates header, parses sections, dispatches each section's payload to its decoder, skips custom sections
+
+**Differential tests** (187 tests total, all passing): `test_module.rs` added — 11 tests covering empty module, individual sections, all sections combined, start section, imports/exports, data/element segments, invalid magic/version, section decode failures, custom section skipping, ordering violations.
+
+---
+
 ## Current State
 
-**All 11 known section decoders are complete.** The decoding layer can parse every section of an MVP wasm binary into structured Rust types. 176 differential tests passing across w1/w2/w3.
+**Full module decoding is complete.** All 11 section decoders + Module struct + `decode_module()` are implemented. 187 differential tests passing across w1/w2/w3. The decoding layer can parse any valid MVP wasm binary into structured Rust types.
+
+Currently, `FunctionBody.code` stores raw bytecode as `Vec<u8>`. The next step is to parse those bytes into structured `Instruction` values, which is the prerequisite for execution.
 
 Remaining work toward a full MVP interpreter:
-1. **Module struct** — aggregate all decoded sections into one parsed representation
-2. **Instruction parsing** — decode raw bytecode into structured instruction sequences
-3. **Validation** — type checking, control flow, limits
-4. **Runtime / execution** — stack machine, memory, tables, calls, traps
+1. **Instruction parsing** — decode raw bytecode into structured Instruction enum
+2. **Validation** — type checking, control flow, limits
+3. **Runtime / execution** — stack machine, memory, tables, calls, traps
 
 ---
 
 ## Next Task
 
-**Iteration 10 — Module Struct + `decode_module()` Integration**
+**Iteration 11 — Instruction Enum + `parse_instructions()` Parser**
 
-The decoding layer has all the pieces; this iteration ties them together. Add a `Module` struct and a top-level `decode_module(bytes: &[u8]) → Result<Module, DecodeError>` that validates the header, parses sections, and dispatches each section's payload to its decoder.
+Parse raw bytecode (from `FunctionBody.code`) into structured `Vec<Instruction>`, where each variant captures the opcode plus its immediates. This is the bridge between decoding and execution.
 
-### New type
+### Design: Instruction enum
 
-Add `Module` to `types.rs` in each crate:
-```rust
-#[derive(Debug, Clone, PartialEq)]
-pub struct Module {
-    pub types: Vec<FuncType>,
-    pub imports: Vec<ImportEntry>,
-    pub functions: Vec<u32>,         // type indices
-    pub tables: Vec<TableType>,
-    pub memories: Vec<MemoryType>,
-    pub globals: Vec<GlobalEntry>,
-    pub exports: Vec<ExportEntry>,
-    pub start: Option<u32>,
-    pub elements: Vec<ElementSegment>,
-    pub code: Vec<FunctionBody>,
-    pub data: Vec<DataSegment>,
-}
+A flat enum (~170 variants) where each variant embeds its immediates directly. Grouped by immediate shape:
+
+**No immediates** (~140 variants): `Unreachable`, `Nop`, `Return`, `Else`, `End`, `Drop`, `Select`, all comparison/numeric/conversion operators. These are one-to-one with the opcode byte.
+
+**block_type immediate** (3 variants):
+```
+Block { block_type: BlockType }
+Loop  { block_type: BlockType }
+If    { block_type: BlockType }
+```
+`block_type` is decoded as a `varint7`: `0x40` → Empty, `0x7F`..`0x7C` → Value(I32/I64/F32/F64).
+
+**varuint32 index/depth** (7 variants):
+```
+Br        { relative_depth: u32 }
+BrIf      { relative_depth: u32 }
+Call      { function_index: u32 }
+GetLocal  { local_index: u32 }
+SetLocal  { local_index: u32 }
+TeeLocal  { local_index: u32 }
+GetGlobal { global_index: u32 }
+SetGlobal { global_index: u32 }
 ```
 
-All fields default to empty/None when the corresponding section is absent.
-
-### New decoder
-
-Add `decode_module()` (could live in a new `module.rs` or alongside `sections.rs`) with:
+**br_table** (1 variant):
 ```
-pub fn decode_module(bytes: &[u8]) -> Result<Module, DecodeError>
+BrTable { targets: Vec<u32>, default_target: u32 }
+```
+Reads `target_count` (varuint32), then `target_count` target entries (varuint32 each), then `default_target` (varuint32).
+
+**call_indirect** (1 variant):
+```
+CallIndirect { type_index: u32 }
+```
+Reads `type_index` (varuint32) + reserved byte (must be 0x00, error otherwise).
+
+**memory_immediate** (23 variants — 14 loads + 9 stores):
+```
+I32Load   { align: u32, offset: u32 }
+I64Load   { align: u32, offset: u32 }
+...
+I64Store32 { align: u32, offset: u32 }
+```
+Each reads `flags` (varuint32, this is `log2(alignment)`) + `offset` (varuint32).
+
+**reserved byte** (2 variants):
+```
+CurrentMemory
+GrowMemory
+```
+Each reads a reserved byte (must be 0x00, error otherwise). No data stored in the variant.
+
+**constants** (4 variants):
+```
+I32Const { value: i32 }    // varint32
+I64Const { value: i64 }    // varint64
+F32Const { value: f32 }    // 4 bytes little-endian
+F64Const { value: f64 }    // 8 bytes little-endian
+```
+
+### Parser function
+
+```
+pub fn parse_instructions(code: &[u8]) -> Result<Vec<Instruction>, DecodeError>
 ```
 
 Algorithm:
-1. Call `validate_header(bytes)` → advance past 8-byte preamble
-2. Call `parse_sections(&bytes[8..])` → Vec<RawSection>
-3. For each RawSection, match on section id and call the corresponding decoder
-4. Unknown/Custom sections (id=0) are skipped
-5. Populate the Module struct with decoded results
-6. Return the Module
+1. Create a `BinaryReader` over the bytecode
+2. While there are bytes remaining:
+   a. Read one byte, convert via `Opcode::from_byte()` (error on unknown)
+   b. Match on the opcode to determine what immediates to read
+   c. Read immediates using existing `BinaryReader` methods
+   d. Construct the corresponding `Instruction` variant
+   e. Push to the output vec
+3. Return the vec
 
-No new validation beyond what individual decoders already do (e.g., no cross-section checks like function count == code count yet — that's a validation concern for a future iteration).
+The function does NOT strip the trailing `0x0B` end byte — it should appear as `Instruction::End` in the output (it's a real instruction). The function consumes ALL bytes in the input.
 
 ### Where to put new code
 
-- New or updated file per crate (w1, w2, w3): `module.rs` (or extend `sections.rs`)
-- Updated files per crate: `types.rs` (add `Module`), `lib.rs` (add `pub mod module` or re-export `decode_module`)
-- New test file: `tests/src/test_decode_module.rs`
-- Update `tests/src/lib.rs` to include `test_decode_module`
+- **New file per crate (w1, w2, w3)**: `instruction.rs` — contains `Instruction` enum + `MemoryArg` struct (if desired) + `parse_instructions()` function
+- **Updated files per crate**: `lib.rs` (add `pub mod instruction;`)
+- **New test file**: `tests/src/test_instruction.rs`
+- **Updated test file**: `tests/src/lib.rs` (add `mod test_instruction;`)
 
-### Differential test plan (~10–14 new tests)
+### Helper struct (optional)
 
-- Empty module (just header, no sections) → Module with all fields empty/None
-- Module with only a type section → types populated, rest empty
-- Module with type + function + code sections → cross-check counts match
-- Module with all 11 section types present
-- Module with import + export sections
-- Module with start section → start = Some(idx)
-- Module with data + element sections (memory/table initialization)
-- Invalid: bad magic → error
-- Invalid: bad version → error
-- Invalid: section decode failure propagated through → error
-- Module with custom sections interspersed → custom sections skipped, valid sections decoded
-- Section ordering violation → error propagated from parse_sections
+A `MemoryArg { align: u32, offset: u32 }` struct could reduce repetition across 23 memory variants, but a flat `{ align: u32, offset: u32 }` on each variant is also fine. Implementer's choice per crate.
+
+### Differential test plan (~15–20 new tests)
+
+**Basic / no-immediate instructions:**
+- Single `nop` → `[Nop]`
+- Single `unreachable` → `[Unreachable]`
+- `end` byte → `[End]`
+- Sequence: `nop, nop, end` → `[Nop, Nop, End]`
+
+**Block-type instructions:**
+- `block` with empty block_type (0x40) → `Block { block_type: Empty }`
+- `block` with i32 result (0x7F) → `Block { block_type: Value(I32) }`
+- `loop` with empty block_type
+- `if` with value block_type
+
+**Branch instructions:**
+- `br 0` → `Br { relative_depth: 0 }`
+- `br_if 2` → `BrIf { relative_depth: 2 }`
+- `br_table` with 3 targets + default
+
+**Call instructions:**
+- `call 5` → `Call { function_index: 5 }`
+- `call_indirect` with type_index + reserved=0
+- `call_indirect` with reserved != 0 → error
+
+**Variable instructions:**
+- `get_local 0`, `set_local 1`, `tee_local 2`, `get_global 3`, `set_global 4`
+
+**Memory instructions:**
+- `i32.load` with align=2, offset=0 → `I32Load { align: 2, offset: 0 }`
+- `i32.store` with align=2, offset=8
+- `current_memory` with reserved=0
+- `grow_memory` with reserved=0
+- `current_memory` with reserved != 0 → error
+
+**Constant instructions:**
+- `i32.const 42` → `I32Const { value: 42 }`
+- `i32.const -1` (signed) → `I32Const { value: -1 }`
+- `i64.const` with large value
+- `f32.const` + `f64.const` with specific bit patterns
+
+**Arithmetic / comparison (spot check):**
+- `i32.add, i32.sub, end` → `[I32Add, I32Sub, End]`
+
+**Error cases:**
+- Invalid opcode byte (e.g., 0x06) → error
+- Truncated immediate (e.g., `br` with no depth bytes) → error
+- Empty input → empty vec (or just `[]`)
+
+**Realistic body:**
+- A small function body: `get_local 0, get_local 1, i32.add, end` — tests a realistic instruction sequence
 
 ### Complexity
 
-This is a pure integration layer — no new binary decoding logic. The function just wires `parse_sections` to the individual decoders via a match statement. Expect ~40–60 lines of code per crate, ~150–200 lines of tests. Low risk; every component is already tested individually.
+This is a medium-sized increment. The `Instruction` enum has ~170 variants but most are trivially no-immediate. The match in `parse_instructions` similarly groups by immediate shape:
+- ~140 opcodes → direct variant, no read
+- 3 block-type opcodes → read varint7
+- 8 variable/branch/call opcodes → read varuint32
+- 1 br_table → read count + targets
+- 1 call_indirect → read varuint32 + reserved
+- 23 memory ops → read varuint32 + varuint32
+- 2 memory size → read reserved byte
+- 4 constants → read typed immediate
+
+Expect ~250–350 lines of code per crate (mostly the enum definition), ~200–300 lines of tests. Moderate effort but low-risk — all binary reading primitives exist. The main work is defining the enum variants and writing the match arms.

@@ -17,6 +17,7 @@ pub mod error;
 pub mod module_header;
 pub mod types;
 pub mod values;
+pub mod instruction;
 pub mod module;
 pub mod opcode;
 pub mod sections;
