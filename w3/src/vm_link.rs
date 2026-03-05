@@ -1,10 +1,12 @@
 /// Multi-module linking: resolve imports against previously-loaded named modules.
 
-use crate::exec::Vm;
+use crate::exec::{Vm, HostFunc};
+use crate::func_instance::FuncInstance;
 use crate::instantiate::{self, ImportValue};
 use crate::module::Module;
+use crate::module_instance::ModuleInstance;
 use crate::trap::Trap;
-use crate::types::ExternalKind;
+use crate::types::{ExternalKind, FuncType};
 
 impl Vm {
     /// Instantiate a wasm module, automatically resolving its imports
@@ -74,6 +76,39 @@ impl Vm {
             module_idx,
             &import_values,
         )?;
+        self.modules.push(instance);
+        self.module_names.push(name.to_string());
+        Ok(module_idx)
+    }
+
+    /// Register a host module — a named module whose exports are backed by
+    /// host (native Rust) functions.
+    pub fn add_host_module(
+        &mut self,
+        name: &str,
+        funcs: Vec<(String, FuncType, Box<HostFunc>)>,
+    ) -> Result<u32, Trap> {
+        let module_idx = self.modules.len() as u32;
+
+        // Collect all FuncTypes first so we can build the types vec.
+        let types: Vec<FuncType> = funcs.iter().map(|(_, ft, _)| ft.clone()).collect();
+        let mut instance = ModuleInstance::new(types);
+
+        for (i, (export_name, _ft, callback)) in funcs.into_iter().enumerate() {
+            let type_idx = i as u32;
+            let host_index = self.register_host_func(callback);
+            let func_inst = FuncInstance::Host {
+                type_idx,
+                name: export_name.clone(),
+                host_index,
+            };
+            let func_addr = self.store.funcs.len() as u32;
+            self.store.funcs.push(func_inst);
+            instance.add_func_addr(func_addr);
+            // The export index is the local function index within this module.
+            instance.add_export(export_name, ExternalKind::Function, i as u32);
+        }
+
         self.modules.push(instance);
         self.module_names.push(name.to_string());
         Ok(module_idx)

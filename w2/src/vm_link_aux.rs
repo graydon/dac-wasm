@@ -1,9 +1,11 @@
-//! Auxiliary VM linking — call_function and run_start.
+//! Auxiliary VM linking — call_function, run_start, and add_host_module.
 
-use crate::exec::{Frame, Vm};
+use crate::exec::{Frame, HostFunc, Vm};
 use crate::exec_control::precompute_branch_targets;
 use crate::func_instance::FuncInstance;
+use crate::module_instance::ModuleInstance;
 use crate::trap::Trap;
+use crate::types::{ExternalKind, FuncType};
 use crate::values::Value;
 
 impl Vm {
@@ -119,5 +121,37 @@ impl Vm {
             self.invoke(func_addr, vec![])?;
         }
         Ok(())
+    }
+
+    /// Register a host module — a named module whose exports are backed by
+    /// host (native Rust) functions.  Returns the module index.
+    pub fn add_host_module(
+        &mut self,
+        name: &str,
+        funcs: Vec<(String, FuncType, Box<HostFunc>)>,
+    ) -> Result<u32, Trap> {
+        let module_idx = self.modules.len() as u32;
+        let mut instance = ModuleInstance::new(Vec::new());
+
+        for (func_name, func_type, callback) in funcs {
+            let type_idx = instance.types.len() as u32;
+            instance.types.push(func_type);
+
+            let host_index = self.register_host_func(callback);
+            let func_inst = FuncInstance::Host {
+                type_idx,
+                name: func_name.clone(),
+                host_index,
+            };
+            let func_addr = self.store.add_func(func_inst);
+
+            let local_idx = instance.func_addrs.len() as u32;
+            instance.add_func_addr(func_addr);
+            instance.add_export(func_name, ExternalKind::Function, local_idx);
+        }
+
+        self.modules.push(instance);
+        self.module_names.push(name.to_string());
+        Ok(module_idx)
     }
 }
