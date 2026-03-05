@@ -58,3 +58,5 @@ mod test_store;
 mod test_module_instance;
 #[cfg(test)]
 mod test_instantiate;
+#[cfg(test)]
+mod test_exec;
