@@ -64,12 +64,14 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
     }
 
     // 4. Functions
-    for (i, _body) in module.code.iter().enumerate() {
+    for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions.get(i).copied().unwrap_or(0);
+        let code = parse_instructions(&body.code)
+            .map_err(|e| Trap::Other(format!("failed to parse function body {}: {:?}", i, e)))?;
         let func = FuncInstance::Local {
             type_idx,
             module_idx: i as u32,
-            code: Vec::new(),
+            code,
         };
         let addr = store.add_func(func);
         instance.add_func_addr(addr);

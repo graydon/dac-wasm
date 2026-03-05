@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 26a9c53 on dev branch)
+## Current State (as of commit f78dddf on dev branch)
 
-**All binary decoding is complete. All runtime data structures are implemented: Trap, Memory, Table, GlobalInstance, Store, FuncInstance, ModuleInstance.** 274 differential tests pass. Each crate (w1/w2/w3) has 29 source files. No execution engine or module instantiation logic exists yet — the structs are defined but nothing wires a decoded Module into a live runtime.
+**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working.** 283 differential tests pass. Each crate (w1/w2/w3) has 30 source files. The `instantiate()` function allocates memories, tables, globals, and functions into the Store, copies data/element segments, wires up exports, and records the start function index. However, function bodies are stored with `code: Vec::new()` — the raw bytecode from `FunctionBody` is not yet decoded into `Vec<Instruction>` during instantiation. **No execution engine exists yet — there is no way to invoke a function and run instructions.**
 
 ### Completed Iterations
 
@@ -26,13 +26,14 @@
 | 10 | Module struct + decode_module() integration (all sections aggregated) | `module.rs` | 187 |
 | 11 | Instruction enum (~170 variants) + parse_instructions() parser; MemArg | `instruction.rs` | 203 |
 | 12 | Trap enum (11 variants + Other) + Memory struct (page-based linear memory with typed LE read/write, grow, OOB traps) | `trap.rs`, `memory.rs` | 223 |
-| 13 | Table struct (runtime table instance: Option<u32> elements, bounds-checked get/set, grow, OOB/uninitialized traps) | `table.rs` | 234 |
+| 13 | Table struct (runtime table instance: Option<u32> elements, bounds-checked get/set, grow, OOB/uninitraps) | `table.rs` | 234 |
 | 14 | GlobalInstance struct (Value + mutability flag, get/set with immutability guard & type mismatch trap) | `global.rs` | 247 |
-| 15 | Store (memories/tables/globals vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
+| 15 | Store (memories/tables/globals/funcs vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
+| 16 | Module instantiation: `instantiate()` allocates memories/tables/globals/funcs into Store, evaluates init exprs, copies data & element segments, wires exports, records start func | `instantiate.rs` | 283 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 29 source files in `src/`:
+Each crate has 30 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -41,22 +42,24 @@ Each crate has 29 source files in `src/`:
 - **Module integration**: `module.rs`
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
+- **Instantiation**: `instantiate.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
 
 - `Value`: I32(i32), I64(i64), F32(f32), F64(f64) — with `value_type()`, `default_for()`
 - `Module`: types, imports, functions, tables, memories, globals, exports, start, elements, code, data
-- `FunctionBody`: locals: Vec<(u32, ValueType)>, code: Vec<u8>
+- `FunctionBody`: locals (vec of LocalEntry {count, value_type}), code: Vec<u8>
 - `Instruction`: ~170 variants covering all MVP opcodes with typed immediates
-- `InitExpr`: I32Const, I64Const, F32Const, F64Const, GetGlobal
+- `InitExpr`: I32Const, I64Const, F32Const, F64Const, GlobalGet
 - `Trap`: Unreachable, IntegerOverflow, IntegerDivideByZero, InvalidConversionToInteger, UndefinedElement, UninitializedElement, IndirectCallTypeMismatch, MemoryAccessOutOfBounds, UndefinedMemory, CallStackExhausted, Other(String)
 - `Memory`: page-based linear memory (64 KiB pages), with `new()`, `page_count()`, `grow()`, `read_bytes()`, `write_bytes()`, typed LE readers/writers
 - `Table`: runtime table with `new()`, `size()`, `get()`, `set()`, `grow()`, OOB traps
 - `GlobalInstance`: runtime global variable with `new()`, `get()`, `set()` (immutability guard + type mismatch trap), `is_mutable()`, `value_type()`
-- `Store`: runtime container with `Vec<Memory>`, `Vec<Table>`, `Vec<GlobalInstance>`; `add_memory/table/global()` returning indices; `memory/table/global()` and `_mut()` accessors. Note: does NOT yet hold `Vec<FuncInstance>`
+- `Store`: runtime container with `Vec<Memory>`, `Vec<Table>`, `Vec<GlobalInstance>`, `Vec<FuncInstance>`; `add_memory/table/global/func()` returning indices; `memory/table/global()` and `_mut()` accessors
 - `FuncInstance`: enum with `Local { type_idx, module_idx, code: Vec<Instruction> }` and `Host { type_idx, name }`; `type_index()` accessor
 - `ModuleInstance`: holds `types: Vec<FuncType>`, `func_addrs/table_addrs/memory_addrs/global_addrs: Vec<u32>`, `export_map: Vec<(String, ExternalKind, u32)>`, `start_func: Option<u32>`; add/lookup methods, `find_export()`
+- `instantiate()`: takes `&Module` + `&mut Store`, returns `Result<ModuleInstance, Trap>`. Allocates all runtime entities, evaluates global init exprs, copies data/element segments. Currently stores `code: Vec::new()` (bytecode not yet parsed into instructions).
 
 ## Full MVP Scope Checklist
 
@@ -74,22 +77,23 @@ Each crate has 29 source files in `src/`:
 - [x] **Linear memory**: page-based (64 KiB pages), grow, OOB traps, typed LE read/write
 - [x] **Table**: Vec<Option<u32>> of function indices, bounds-checked get/set, grow, OOB traps
 - [x] **Global instance**: runtime global variable (Value + mutability, get/set with immutability guard)
-- [x] **Store**: runtime container for memories, tables, globals with index-based alloc/access
+- [x] **Store**: runtime container for memories, tables, globals, funcs with index-based alloc/access
 - [x] **FuncInstance**: Local (wasm) and Host enum variants with type_index
 - [x] **ModuleInstance**: address indirection into Store, export lookup
 
+### Module Instantiation (COMPLETE)
+- [x] **instantiate()**: allocate memories, tables, globals, functions into Store; evaluate global init exprs; copy data segments into memory; copy element segments into table; wire up exports; record start function index
+
 ### Execution Engine (NOT STARTED)
-- [ ] **Module instantiation**: take a decoded Module + Store, allocate runtime instances (memories, tables, globals, functions), evaluate global init exprs, copy data segments into memory, copy element segments into table, wire up exports, populate ModuleInstance — no imports or start function call yet
-- [ ] **Value stack + call frames**: operand stack, locals, call/return
-- [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
+- [ ] **Execution skeleton**: `Frame` struct (locals, return arity, instruction pointer) + `execute` function with value stack (`Vec<Value>`) + instruction dispatch loop; handle `Unreachable`, `Nop`, `End`/`Return`, and const instructions (`I32Const`, `I64Const`, `F32Const`, `F64Const`) + `Drop` + `Select`; parse function body bytecode into `Vec<Instruction>` during instantiation
+- [ ] **Variable ops**: `GetLocal`, `SetLocal`, `TeeLocal`, `GetGlobal`, `SetGlobal`
 - [ ] **Integer arithmetic**: i32/i64 add/sub/mul/div/rem/and/or/xor/shl/shr/rotl/rotr/clz/ctz/popcnt/eqz
 - [ ] **Integer comparison**: eq/ne/lt/gt/le/ge (signed + unsigned)
+- [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
+- [ ] **Memory load/store**: little-endian, alignment, sign/zero extension, OOB trap
 - [ ] **Floating point arithmetic**: f32/f64 add/sub/mul/div/sqrt/min/max/ceil/floor/trunc/nearest/abs/neg/copysign
 - [ ] **Floating point comparison**: eq/ne/lt/gt/le/ge
 - [ ] **Conversions + reinterpretations**: wrap, extend, trunc, convert, demote, promote, reinterpret (21 ops)
-- [ ] **Memory load/store**: little-endian, alignment, sign/zero extension, OOB trap
-- [ ] **Parametric ops**: drop, select
-- [ ] **Variable ops**: get_local, set_local, tee_local, get_global, set_global
 - [ ] **Call ops**: call, call_indirect (signature check, trap on mismatch)
 
 ### Validation (NOT STARTED)
@@ -98,6 +102,20 @@ Each crate has 29 source files in `src/`:
 - [ ] Function signature matching
 - [ ] Memory/table limit constraints (max 1 each in MVP)
 - [ ] Import/export constraints
+
+## Next Task: Iteration 17
+
+**Execution engine skeleton** — Add an `execute.rs` module to each crate (w1/w2/w3) containing:
+
+1. A `Frame` struct holding: `locals: Vec<Value>`, `instructions: Vec<Instruction>` (or a reference/slice), `pc: usize` (program counter), `return_arity: usize` (0 or 1 in MVP).
+2. A public `execute(store: &mut Store, instance: &ModuleInstance, func_addr: u32, args: Vec<Value>) -> Result<Option<Value>, Trap>` function that:
+   - Looks up the `FuncInstance::Local` from the Store
+   - Resolves the `FuncType` from the ModuleInstance types
+   - Initializes locals (args + zero-initialized declared locals)
+   - Runs an instruction dispatch loop over the function's instruction list
+   - Handles: `Unreachable` (trap), `Nop` (no-op), `I32Const`/`I64Const`/`F32Const`/`F64Const` (push), `Drop` (pop), `Select` (ternary), `End`/`Return` (pop return value if arity=1, return)
+3. **Wire up instantiation**: change `instantiate()` to parse each `FunctionBody.code` bytecode through `parse_instructions()` and store the resulting `Vec<Instruction>` in `FuncInstance::Local.code` instead of `Vec::new()`.
+4. Differential tests: invoke simple functions through `execute()` and compare results across w1/w2/w3. Test cases: empty void function, function returning i32 const, drop+const, select, unreachable trap.
 
 ---
 

@@ -29,3 +29,4 @@ pub mod table;
 pub mod trap;
 pub mod types;
 pub mod values;
+pub mod exec;

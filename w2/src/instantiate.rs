@@ -3,6 +3,7 @@
 use crate::decode_init_expr::InitExpr;
 use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
+use crate::instruction::parse_instructions;
 use crate::memory::Memory;
 use crate::module::Module;
 use crate::module_instance::ModuleInstance;
@@ -50,12 +51,14 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
     }
 
     // 4. Functions — pair each code body with the matching type index
-    for (i, _body) in module.code.iter().enumerate() {
+    for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions[i];
+        let code = parse_instructions(&body.code)
+            .map_err(|e| Trap::Other(format!("instruction decode error: {}", e)))?;
         let func = FuncInstance::Local {
             type_idx,
             module_idx: i as u32,
-            code: Vec::new(), // instruction decoding is a separate step
+            code,
         };
         let addr = store.add_func(func);
         instance.add_func_addr(addr);
