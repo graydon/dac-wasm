@@ -113,10 +113,6 @@ pub fn parse_func_field(
     skip_id(tok, p);
     names.clear_locals();
     let inline_exports = collect_inline_exports(tok, p)?;
-    // Skip inline (import ...) wrappers if present
-    while matches!((tok.get(*p), tok.get(*p + 1)),
-        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "import")
-    { *p += 1; advance_past_rp(tok, p); }
     // Pre-scan for param names (before parse_functype consumes them)
     let mut local_idx = 0u32;
     {

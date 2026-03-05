@@ -65,32 +65,16 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
                         parse_type_field(&tokens[pos..], &mut module)?
                     }
                     "func" => {
-                        let idx = module.functions.len() as u32;
-                        if let Some(Token::Id(name)) = tokens.get(pos) {
-                            names.bind(Namespace::Func, name, idx);
-                        }
                         parse_func_field(&tokens[pos..], &mut module, &mut names)?
                     }
                     "table" => {
-                        let idx = module.tables.len() as u32;
-                        if let Some(Token::Id(name)) = tokens.get(pos) {
-                            names.bind(Namespace::Table, name, idx);
-                        }
-                        parse_table_field(&tokens[pos..], &mut module)?
+                        parse_table_field(&tokens[pos..], &mut module, &mut names)?
                     }
                     "memory" => {
-                        let idx = module.memories.len() as u32;
-                        if let Some(Token::Id(name)) = tokens.get(pos) {
-                            names.bind(Namespace::Memory, name, idx);
-                        }
-                        parse_memory_field(&tokens[pos..], &mut module)?
+                        parse_memory_field(&tokens[pos..], &mut module, &mut names)?
                     }
                     "global" => {
-                        let idx = module.globals.len() as u32;
-                        if let Some(Token::Id(name)) = tokens.get(pos) {
-                            names.bind(Namespace::Global, name, idx);
-                        }
-                        parse_global_field(&tokens[pos..], &mut module)?
+                        parse_global_field(&tokens[pos..], &mut module, &mut names)?
                     }
                     "import" => parse_import_field(&tokens[pos..], &mut module)?,
                     "export" => parse_export_field(&tokens[pos..], &mut module, &names)?,

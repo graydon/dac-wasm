@@ -44,6 +44,19 @@ fn is_lparen_kw(tokens: &[Token], pos: usize, kw: &str) -> bool {
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == kw)
 }
 
+fn count_func_imports(m: &Module) -> u32 {
+    m.imports.iter().filter(|i| matches!(i.kind, ImportKind::Function(_))).count() as u32
+}
+fn count_table_imports(m: &Module) -> u32 {
+    m.imports.iter().filter(|i| matches!(i.kind, ImportKind::Table(_))).count() as u32
+}
+fn count_memory_imports(m: &Module) -> u32 {
+    m.imports.iter().filter(|i| matches!(i.kind, ImportKind::Memory(_))).count() as u32
+}
+fn count_global_imports(m: &Module) -> u32 {
+    m.imports.iter().filter(|i| matches!(i.kind, ImportKind::Global(_))).count() as u32
+}
+
 pub fn find_or_create_type(ft: &FuncType, m: &mut Module) -> u32 {
     for (i, t) in m.types.iter().enumerate() { if t == ft { return i as u32; } }
     m.types.push(ft.clone());
@@ -90,10 +103,46 @@ pub fn parse_import_field(tokens: &[Token], m: &mut Module) -> Result<usize, Dec
     Ok(pos)
 }
 pub fn parse_func_field(tokens: &[Token], m: &mut Module, names: &mut NameContext) -> Result<usize, DecodeError> {
-    let func_idx = m.functions.len() as u32;
+    let opt_name = match tokens.get(0) {
+        Some(Token::Id(n)) => Some(n.clone()),
+        _ => None,
+    };
     let mut pos = skip_id(tokens, 0);
     let (inline_exports, new_pos) = parse_inline_exports(tokens, pos)?;
     pos = new_pos;
+
+    // Check for inline import
+    if is_lparen_kw(tokens, pos, "import") {
+        pos += 2;
+        let (mod_name, p) = read_string(tokens, pos)?; pos = p;
+        let (field_name, p) = read_string(tokens, pos)?; pos = p;
+        pos = expect_rparen(tokens, pos)?;
+
+        let mut type_idx: Option<u32> = None;
+        if is_lparen_kw(tokens, pos, "type") {
+            pos += 2;
+            let (idx, p) = resolve_or_read_u32(tokens, pos, Namespace::Type, names)?;
+            pos = expect_rparen(tokens, p)?;
+            type_idx = Some(idx);
+        }
+        let (ft, n) = parse_functype(&tokens[pos..])?;
+        pos += n;
+        let idx = type_idx.unwrap_or_else(|| find_or_create_type(&ft, m));
+
+        let func_idx = count_func_imports(m);
+        if let Some(name) = &opt_name {
+            names.bind(Namespace::Func, name, func_idx);
+        }
+        m.imports.push(ImportEntry { module: mod_name, field: field_name, kind: ImportKind::Function(idx) });
+        push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Function, func_idx);
+        return Ok(pos);
+    }
+
+    // Regular (local) function
+    let func_idx = count_func_imports(m) + m.functions.len() as u32;
+    if let Some(name) = &opt_name {
+        names.bind(Namespace::Func, name, func_idx);
+    }
     names.clear_namespace(Namespace::Local);
     // Bind params as locals
     let mut local_idx: u32 = 0;
@@ -146,28 +195,109 @@ pub fn parse_func_field(tokens: &[Token], m: &mut Module, names: &mut NameContex
     Ok(pos)
 }
 
-pub fn parse_table_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
-    let tbl_idx = m.tables.len() as u32;
+pub fn parse_table_field(tokens: &[Token], m: &mut Module, names: &mut NameContext) -> Result<usize, DecodeError> {
+    let opt_name = match tokens.get(0) {
+        Some(Token::Id(n)) => Some(n.clone()),
+        _ => None,
+    };
     let pos = skip_id(tokens, 0);
-    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
+    let (inline_exports, mut pos) = parse_inline_exports(tokens, pos)?;
+
+    // Check for inline import
+    if is_lparen_kw(tokens, pos, "import") {
+        pos += 2;
+        let (mod_name, p) = read_string(tokens, pos)?; pos = p;
+        let (field_name, p) = read_string(tokens, pos)?; pos = p;
+        pos = expect_rparen(tokens, pos)?;
+
+        let (tt, n) = parse_tabletype(&tokens[pos..])?;
+        pos += n;
+
+        let tbl_idx = count_table_imports(m);
+        if let Some(name) = &opt_name {
+            names.bind(Namespace::Table, name, tbl_idx);
+        }
+        m.imports.push(ImportEntry { module: mod_name, field: field_name, kind: ImportKind::Table(tt) });
+        push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Table, tbl_idx);
+        return Ok(pos);
+    }
+
+    let tbl_idx = count_table_imports(m) + m.tables.len() as u32;
+    if let Some(name) = &opt_name {
+        names.bind(Namespace::Table, name, tbl_idx);
+    }
     let (tt, n) = parse_tabletype(&tokens[pos..])?;
     m.tables.push(tt);
     push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Table, tbl_idx);
     Ok(pos + n)
 }
-pub fn parse_memory_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
-    let mem_idx = m.memories.len() as u32;
+pub fn parse_memory_field(tokens: &[Token], m: &mut Module, names: &mut NameContext) -> Result<usize, DecodeError> {
+    let opt_name = match tokens.get(0) {
+        Some(Token::Id(n)) => Some(n.clone()),
+        _ => None,
+    };
     let pos = skip_id(tokens, 0);
-    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
+    let (inline_exports, mut pos) = parse_inline_exports(tokens, pos)?;
+
+    // Check for inline import
+    if is_lparen_kw(tokens, pos, "import") {
+        pos += 2;
+        let (mod_name, p) = read_string(tokens, pos)?; pos = p;
+        let (field_name, p) = read_string(tokens, pos)?; pos = p;
+        pos = expect_rparen(tokens, pos)?;
+
+        let (mt, n) = parse_memtype(&tokens[pos..])?;
+        pos += n;
+
+        let mem_idx = count_memory_imports(m);
+        if let Some(name) = &opt_name {
+            names.bind(Namespace::Memory, name, mem_idx);
+        }
+        m.imports.push(ImportEntry { module: mod_name, field: field_name, kind: ImportKind::Memory(mt) });
+        push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Memory, mem_idx);
+        return Ok(pos);
+    }
+
+    let mem_idx = count_memory_imports(m) + m.memories.len() as u32;
+    if let Some(name) = &opt_name {
+        names.bind(Namespace::Memory, name, mem_idx);
+    }
     let (mt, n) = parse_memtype(&tokens[pos..])?;
     m.memories.push(mt);
     push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Memory, mem_idx);
     Ok(pos + n)
 }
-pub fn parse_global_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
-    let glb_idx = m.globals.len() as u32;
+pub fn parse_global_field(tokens: &[Token], m: &mut Module, names: &mut NameContext) -> Result<usize, DecodeError> {
+    let opt_name = match tokens.get(0) {
+        Some(Token::Id(n)) => Some(n.clone()),
+        _ => None,
+    };
     let pos = skip_id(tokens, 0);
-    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
+    let (inline_exports, mut pos) = parse_inline_exports(tokens, pos)?;
+
+    // Check for inline import
+    if is_lparen_kw(tokens, pos, "import") {
+        pos += 2;
+        let (mod_name, p) = read_string(tokens, pos)?; pos = p;
+        let (field_name, p) = read_string(tokens, pos)?; pos = p;
+        pos = expect_rparen(tokens, pos)?;
+
+        let (gt, n) = parse_globaltype(&tokens[pos..])?;
+        pos += n;
+
+        let glb_idx = count_global_imports(m);
+        if let Some(name) = &opt_name {
+            names.bind(Namespace::Global, name, glb_idx);
+        }
+        m.imports.push(ImportEntry { module: mod_name, field: field_name, kind: ImportKind::Global(gt) });
+        push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Global, glb_idx);
+        return Ok(pos);
+    }
+
+    let glb_idx = count_global_imports(m) + m.globals.len() as u32;
+    if let Some(name) = &opt_name {
+        names.bind(Namespace::Global, name, glb_idx);
+    }
     let (gt, n) = parse_globaltype(&tokens[pos..])?;
     let (init, n2) = parse_init_expr(&tokens[pos + n..])?;
     m.globals.push(GlobalEntry { global_type: gt, init });

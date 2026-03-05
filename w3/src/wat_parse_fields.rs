@@ -14,6 +14,22 @@ pub use crate::wat_parse_fields_aux::{
     advance_past_rp, parse_init_expr, parse_import_field, parse_func_field,
 };
 
+/// Try to consume an inline `(import "mod" "name")` abbreviation.
+/// Returns Some((module_name, field_name)) if found and consumed, None otherwise.
+pub fn consume_inline_import(tok: &[Token], p: &mut usize) -> Result<Option<(String, String)>, DecodeError> {
+    if matches!((tok.get(*p), tok.get(*p + 1)),
+        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "import")
+    {
+        *p += 2; // consume LParen + "import"
+        let module = read_str(tok, p)?;
+        let field = read_str(tok, p)?;
+        expect_rp(tok, p)?; // consume closing RParen of (import ...)
+        Ok(Some((module, field)))
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn read_u32(tok: &[Token], p: &mut usize) -> Result<u32, DecodeError> {
     match tok.get(*p) {
         Some(Token::UnsignedInt(v)) => { *p += 1; Ok(*v as u32) }
