@@ -5,6 +5,7 @@ use crate::exec_i64;
 use crate::exec_f32;
 use crate::exec_f64;
 use crate::exec_conv;
+use crate::exec_mem;
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
@@ -379,6 +380,22 @@ impl Vm {
                 | Instruction::I64ReinterpretF64
                 | Instruction::F32ReinterpretI32
                 | Instruction::F64ReinterpretI64 => exec_conv::exec_conv(&mut self.stack, &instr)?,
+
+                // ---- Memory load/store/size/grow ----
+                Instruction::I32Load(_) | Instruction::I64Load(_)
+                | Instruction::F32Load(_) | Instruction::F64Load(_)
+                | Instruction::I32Load8S(_) | Instruction::I32Load8U(_)
+                | Instruction::I32Load16S(_) | Instruction::I32Load16U(_)
+                | Instruction::I64Load8S(_) | Instruction::I64Load8U(_)
+                | Instruction::I64Load16S(_) | Instruction::I64Load16U(_)
+                | Instruction::I64Load32S(_) | Instruction::I64Load32U(_)
+                | Instruction::I32Store(_) | Instruction::I64Store(_)
+                | Instruction::F32Store(_) | Instruction::F64Store(_)
+                | Instruction::I32Store8(_) | Instruction::I32Store16(_)
+                | Instruction::I64Store8(_) | Instruction::I64Store16(_)
+                | Instruction::I64Store32(_)
+                | Instruction::CurrentMemory | Instruction::GrowMemory
+                => exec_mem::exec_mem(self, &instr)?,
 
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));

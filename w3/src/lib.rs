@@ -35,3 +35,4 @@ pub mod exec_i64;
 pub mod exec_f32;
 pub mod exec_f64;
 pub mod exec_conv;
+pub mod exec_mem;
