@@ -184,9 +184,12 @@ pub fn parse_func_field(
         }
         expect_rp(tok, p)?;
     }
-    // Skip remaining instruction tokens and consume closing RParen
-    advance_past_rp(tok, p);
-    Ok((type_idx, FunctionBody { locals, code: Vec::new() }))
+    // Parse instruction tokens before closing RParen
+    let (instrs, consumed) = crate::wat_parse_instr::parse_instructions(&tok[*p..])?;
+    *p += consumed;
+    // Consume closing RParen of (func ...)
+    expect_rp(tok, p)?;
+    Ok((type_idx, FunctionBody { locals, code: Vec::new(), parsed_instructions: Some(instrs) }))
 }
 
 pub fn parse_table_field(tok: &[Token], p: &mut usize) -> Result<TableType, DecodeError> {

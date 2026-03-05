@@ -99,8 +99,12 @@ pub fn instantiate(
     //    Local functions come after imported functions in func_addrs.
     for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions[i];
-        let code = parse_instructions(&body.code)
-            .map_err(|e| Trap::Other(format!("instruction decode error: {}", e)))?;
+        let code = if let Some(ref instrs) = body.parsed_instructions {
+            instrs.clone()
+        } else {
+            parse_instructions(&body.code)
+                .map_err(|e| Trap::Other(format!("instruction decode error: {}", e)))?
+        };
         // Expand local declarations into a flat list of ValueTypes.
         let mut local_types = Vec::new();
         for entry in &body.locals {

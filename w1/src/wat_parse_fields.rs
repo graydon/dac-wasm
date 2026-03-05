@@ -6,6 +6,7 @@ use crate::decode_global::GlobalEntry;
 use crate::decode_import::{ImportEntry, ImportKind};
 use crate::decode_init_expr::InitExpr;
 use crate::error::DecodeError;
+use crate::instruction::Instruction;
 use crate::types::*;
 use crate::wat_lexer::Token;
 use crate::wat_parse_types::*;
@@ -154,10 +155,10 @@ fn parse_typeuse_index(tokens: &[Token], pos: &mut usize) -> Result<u32, DecodeE
     }
 }
 
-/// Parse a func field body. Returns (type_idx_or_None, inline FuncType, locals).
+/// Parse a func field body. Returns (type_idx_or_None, inline FuncType, locals, instructions).
 pub fn parse_func_field(
     tokens: &[Token], pos: &mut usize,
-) -> Result<(Option<u32>, FuncType, Vec<LocalEntry>), DecodeError> {
+) -> Result<(Option<u32>, FuncType, Vec<LocalEntry>, Vec<Instruction>), DecodeError> {
     if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
     let mut type_idx = None;
     if matches!((tokens.get(*pos), tokens.get(*pos + 1)),
@@ -179,9 +180,10 @@ pub fn parse_func_field(
         }
         expect_rparen(tokens, pos)?;
     }
-    // Skip remaining instructions in the body
-    skip_to_rparen(tokens, pos);
-    Ok((type_idx, ft, locals))
+    // Parse remaining instructions in the body
+    let (instructions, consumed) = crate::wat_parse_instr::parse_instructions(&tokens[*pos..])?;
+    *pos += consumed;
+    Ok((type_idx, ft, locals, instructions))
 }
 
 /// Parse export field: "name" (desc idx)

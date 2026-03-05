@@ -102,7 +102,7 @@ fn test_imported_plus_local_functions() {
             imports: vec![make_import!($cr, "env", "imported", Function(0))],
             functions: vec![0],  // one local function referencing type 0
             exports: vec![],
-            code: vec![$cr::decode_code::FunctionBody { locals: vec![], code: vec![0x41, 0x2A, 0x0B] }], // i32.const 42; end
+            code: vec![$cr::decode_code::FunctionBody { locals: vec![], code: vec![0x41, 0x2A, 0x0B], parsed_instructions: None }], // i32.const 42; end
         );
 
         let inst = $cr::instantiate::instantiate(&module, &mut store, 0, &[$cr::instantiate::ImportValue::Function(imported_addr)]).unwrap();
@@ -143,6 +143,7 @@ fn test_call_imported_function() {
             code: vec![$cr::decode_code::FunctionBody {
                 locals: vec![],
                 code: vec![0x41, 0x2A, 0x0B], // i32.const 42; end
+                parsed_instructions: None,
             }],
         );
         let inst_a = $cr::instantiate::instantiate(&module_a, &mut store, 0, &[]).unwrap();
@@ -167,6 +168,7 @@ fn test_call_imported_function() {
                 locals: vec![],
                 // call 0 (the imported function); end
                 code: vec![0x10, 0x00, 0x0B],
+                parsed_instructions: None,
             }],
         );
         let inst_b = $cr::instantiate::instantiate(&module_b, &mut store, 1, &[$cr::instantiate::ImportValue::Function(exported_func_addr)]).unwrap();

@@ -84,8 +84,12 @@ pub fn instantiate(
     // 4. Functions — create FuncInstance::Local for each, add to store
     for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions[i];
-        let code = parse_instructions(&body.code)
-            .map_err(|e| Trap::Other(format!("instruction decode error: {:?}", e)))?;
+        let code = if let Some(ref instrs) = body.parsed_instructions {
+            instrs.clone()
+        } else {
+            parse_instructions(&body.code)
+                .map_err(|e| Trap::Other(format!("instruction decode error: {:?}", e)))?
+        };
         let locals: Vec<(u32, crate::types::ValueType)> = body
             .locals
             .iter()

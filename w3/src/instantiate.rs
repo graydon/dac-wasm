@@ -107,8 +107,12 @@ pub fn instantiate(
     // 4. Functions (locally-defined, after imported functions)
     for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions.get(i).copied().unwrap_or(0);
-        let code = parse_instructions(&body.code)
-            .map_err(|e| Trap::Other(format!("failed to parse function body {}: {:?}", i, e)))?;
+        let code = if let Some(ref instrs) = body.parsed_instructions {
+            instrs.clone()
+        } else {
+            parse_instructions(&body.code)
+                .map_err(|e| Trap::Other(format!("failed to parse function body {}: {:?}", i, e)))?
+        };
         let mut locals = Vec::new();
         for entry in &body.locals {
             for _ in 0..entry.count {

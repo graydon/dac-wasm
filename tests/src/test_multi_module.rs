@@ -71,6 +71,8 @@ fn test_two_module_function_link() {
                 locals: vec![],
                 // get_local 0; i32.const 1; i32.add; end
                 code: vec![0x20, 0x00, 0x41, 0x01, 0x6A, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -91,6 +93,8 @@ fn test_two_module_function_link() {
                 locals: vec![],
                 // i32.const 10; call 0; end
                 code: vec![0x41, 0x0A, 0x10, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -141,6 +145,8 @@ fn test_cross_module_memory() {
                 locals: vec![],
                 // i32.const 0; i32.const 0x42; i32.store align=2 offset=0; end
                 code: vec![0x41, 0x00, 0x41, 0x42, 0x36, 0x02, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -168,6 +174,8 @@ fn test_cross_module_memory() {
                 locals: vec![],
                 // i32.const 0; i32.load align=2 offset=0; end
                 code: vec![0x41, 0x00, 0x28, 0x02, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -245,6 +253,8 @@ fn test_three_module_chain() {
                 locals: vec![],
                 // get_local 0; get_local 0; i32.add; end
                 code: vec![0x20, 0x00, 0x20, 0x00, 0x6A, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -266,6 +276,8 @@ fn test_three_module_chain() {
                 locals: vec![],
                 // get_local 0; call 0 (imported double); end
                 code: vec![0x20, 0x00, 0x10, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 
@@ -285,6 +297,8 @@ fn test_three_module_chain() {
                 locals: vec![],
                 // i32.const 7; call 0 (imported double_b); end
                 code: vec![0x41, 0x07, 0x10, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
         );
 

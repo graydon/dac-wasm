@@ -12,6 +12,7 @@ pub struct LocalEntry {
 pub struct FunctionBody {
     pub locals: Vec<LocalEntry>,
     pub code: Vec<u8>,
+    pub parsed_instructions: Option<Vec<crate::instruction::Instruction>>,
 }
 
 pub fn decode_code_section(data: &[u8]) -> Result<Vec<FunctionBody>, DecodeError> {
@@ -53,6 +54,7 @@ pub fn decode_code_section(data: &[u8]) -> Result<Vec<FunctionBody>, DecodeError
         bodies.push(FunctionBody {
             locals,
             code: code.to_vec(),
+            parsed_instructions: None,
         });
     }
 

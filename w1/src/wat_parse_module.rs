@@ -81,13 +81,13 @@ fn dispatch_field(
             module.imports.push(entry);
         }
         "func" => {
-            let (type_idx, inline_ft, locals) = parse_func_field(tokens, pos)?;
+            let (type_idx, inline_ft, locals, instructions) = parse_func_field(tokens, pos)?;
             let tidx = match type_idx {
                 Some(i) => i,
                 None => resolve_or_add_type(&mut module.types, inline_ft),
             };
             module.functions.push(tidx);
-            module.code.push(FunctionBody { locals, code: vec![] });
+            module.code.push(FunctionBody { locals, code: vec![], parsed_instructions: Some(instructions) });
         }
         "table" => {
             let (tt, n) = parse_tabletype(&tokens[*pos..])?;

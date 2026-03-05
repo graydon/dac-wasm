@@ -31,7 +31,7 @@ macro_rules! make_modules {
             exports: m1.exports.iter().map(|e| w2::decode_export::ExportEntry { name: e.name.clone(), kind: unsafe { std::mem::transmute(e.kind) }, index: e.index }).collect(),
             start: m1.start,
             elements: m1.elements.iter().map(|e| w2::decode_element::ElementSegment { table_index: e.table_index, offset: clone_init_w2(&e.offset), func_indices: e.func_indices.clone() }).collect(),
-            code: m1.code.iter().map(|b| w2::decode_code::FunctionBody { locals: b.locals.iter().map(|l| w2::decode_code::LocalEntry { count: l.count, value_type: unsafe { std::mem::transmute(l.value_type) } }).collect(), code: b.code.clone() }).collect(),
+            code: m1.code.iter().map(|b| w2::decode_code::FunctionBody { locals: b.locals.iter().map(|l| w2::decode_code::LocalEntry { count: l.count, value_type: unsafe { std::mem::transmute(l.value_type) } }).collect(), code: b.code.clone(), parsed_instructions: None }).collect(),
             data: m1.data.iter().map(|d| w2::decode_data::DataSegment { memory_index: d.memory_index, offset: clone_init_w2(&d.offset), data: d.data.clone() }).collect(),
         };
         let m3 = w3::module::Module {
@@ -44,7 +44,7 @@ macro_rules! make_modules {
             exports: m1.exports.iter().map(|e| w3::decode_export::ExportEntry { name: e.name.clone(), kind: unsafe { std::mem::transmute(e.kind) }, index: e.index }).collect(),
             start: m1.start,
             elements: m1.elements.iter().map(|e| w3::decode_element::ElementSegment { table_index: e.table_index, offset: clone_init_w3(&e.offset), func_indices: e.func_indices.clone() }).collect(),
-            code: m1.code.iter().map(|b| w3::decode_code::FunctionBody { locals: b.locals.iter().map(|l| w3::decode_code::LocalEntry { count: l.count, value_type: unsafe { std::mem::transmute(l.value_type) } }).collect(), code: b.code.clone() }).collect(),
+            code: m1.code.iter().map(|b| w3::decode_code::FunctionBody { locals: b.locals.iter().map(|l| w3::decode_code::LocalEntry { count: l.count, value_type: unsafe { std::mem::transmute(l.value_type) } }).collect(), code: b.code.clone(), parsed_instructions: None }).collect(),
             data: m1.data.iter().map(|d| w3::decode_data::DataSegment { memory_index: d.memory_index, offset: clone_init_w3(&d.offset), data: d.data.clone() }).collect(),
         };
         (m1, m2, m3)
@@ -198,7 +198,7 @@ fn test_instantiate_functions() {
         exports: vec![],
         start: None,
         elements: vec![],
-        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B] }],
+        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B], parsed_instructions: None }],
         data: vec![],
     };
     let mut s1 = w1::store::Store::new();
@@ -228,7 +228,7 @@ fn test_instantiate_exports() {
         ],
         start: None,
         elements: vec![],
-        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B] }],
+        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B], parsed_instructions: None }],
         data: vec![],
     };
     let mut s1 = w1::store::Store::new();
@@ -285,8 +285,8 @@ fn test_instantiate_element_segment() {
         start: None,
         elements: vec![w1::decode_element::ElementSegment { table_index: 0, offset: w1::decode_init_expr::InitExpr::I32Const(2), func_indices: vec![0, 1] }],
         code: vec![
-            w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B] },
-            w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B] },
+            w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B], parsed_instructions: None },
+            w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B], parsed_instructions: None },
         ],
         data: vec![],
     };
@@ -316,7 +316,7 @@ fn test_instantiate_start_function() {
         exports: vec![],
         start: Some(0),
         elements: vec![],
-        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B] }],
+        code: vec![w1::decode_code::FunctionBody { locals: vec![], code: vec![0x0B], parsed_instructions: None }],
         data: vec![],
     };
     let mut s1 = w1::store::Store::new();

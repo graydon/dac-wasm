@@ -132,10 +132,10 @@ pub fn parse_func_field(tokens: &[Token], m: &mut Module) -> Result<usize, Decod
         }
         pos += 1;
     }
-    let (_instrs, n) = crate::wat_parse_instr::parse_instructions(&tokens[pos..])?;
+    let (instrs, n) = crate::wat_parse_instr::parse_instructions(&tokens[pos..])?;
     pos += n;
     m.functions.push(idx);
-    m.code.push(FunctionBody { locals, code: Vec::new() });
+    m.code.push(FunctionBody { locals, code: Vec::new(), parsed_instructions: Some(instrs) });
     Ok(pos)
 }
 pub fn parse_table_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {

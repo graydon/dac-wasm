@@ -255,6 +255,8 @@ fn test_cross_module_memory_sharing() {
                 locals: vec![],
                 // i32.const 0; i32.const 42; i32.store align=2 offset=0; end
                 code: vec![0x41, 0x00, 0x41, 0x2A, 0x36, 0x02, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
             data: vec![],
         );
@@ -294,6 +296,8 @@ fn test_cross_module_memory_sharing() {
                 locals: vec![],
                 // i32.const 0; i32.load align=2 offset=0; end
                 code: vec![0x41, 0x00, 0x28, 0x02, 0x00, 0x0B],
+            
+                parsed_instructions: None,
             }],
             data: vec![],
         );
