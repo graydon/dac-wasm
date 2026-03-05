@@ -54,7 +54,7 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 
 ### Module Structure (12 sections)
 - [x] Module preamble (magic `\0asm` + version)
-- [ ] Type section (section 1) — function signature declarations
+- [x] Type section (section 1) — function signature declarations
 - [ ] Import section (section 2) — function/table/memory/global imports
 - [ ] Function section (section 3) — signature indices for internal functions
 - [ ] Table section (section 4) — indirect call tables (max 1 in MVP)
@@ -70,7 +70,7 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 ### Binary Decoding
 - [x] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
 - [x] Section parsing (id + payload_len + payload)
-- [ ] Type section decoding
+- [x] Type section decoding
 - [ ] Import section decoding
 - [ ] Function section decoding
 - [ ] Table section decoding
@@ -135,24 +135,92 @@ All three crates implement `sections.rs` with:
 
 **Differential tests** (76 tests total, all passing): `test_sections.rs` added — covering empty module, single/multiple sections, ordering violations, duplicates, custom sections, truncation, payload bounds.
 
+### Iteration 4 — Type Section Decoding (COMPLETE, commit b89ed49)
+All three crates implement `decode_type.rs` with:
+
+- **decode_type_section(payload: &[u8]) → Result<Vec<FuncType>, DecodeError>** — reads count, then for each entry: form byte (0x60), param_count, param types, return_count (MVP ≤ 1), return types. Validates form byte, value types, return_count, full payload consumption.
+
+**Differential tests** (87 tests total, all passing): `test_decode_type.rs` added — covering empty type section, single/multi function types, invalid form byte, invalid value types, return_count > 1, truncated payload, trailing bytes.
+
 ## Next Task
 
-**Iteration 4 — Type Section Decoding**
+**Iteration 5 — Function Section (id=3) + Import Section (id=2) Decoding**
 
-Add type section decoding to each crate (new module or extend `sections.rs`) that parses a Type section payload into `Vec<FuncType>`:
+These two sections are the next logical step: Function is trivial (vec of u32 indices), and Import is needed alongside Function to establish the full function index space.
 
-1. **decode_type_section(payload: &[u8]) → Result<Vec<FuncType>, DecodeError>** — reads count (varuint32), then for each entry: form byte (must be 0x60 for `func`), param_count (varuint32), param types (each a value_type byte), return_count (varuint32), return types (each a value_type byte). MVP restricts return_count ≤ 1.
-2. **Validation** — form byte must be 0x60; value types must be valid (0x7F–0x7C); return_count > 1 is an error in MVP; payload must be fully consumed (no trailing bytes).
-3. **Integration** — after `parse_module()` yields raw sections, the Type section (id=1) payload can be passed to this decoder.
+### Function Section (id=3)
 
-All three implementations must produce identical `Vec<FuncType>` for identical payloads. Differential tests should cover:
-- Empty type section (count=0) → empty vec
-- Single function type: () → i32
-- Multiple function types with various param/return combos
-- Function type with no params and no returns
-- Multi-param function type: (i32, i64) → f64
-- Invalid form byte (not 0x60) → error
-- Invalid value type byte → error
-- return_count > 1 → error (MVP restriction)
-- Truncated payload → error
+Add `decode_function_section(payload: &[u8]) → Result<Vec<u32>, DecodeError>` to each crate:
+
+1. Read `count` (varuint32)
+2. Read `count` type indices (each varuint32) — these are indices into the Type section
+3. Validate payload fully consumed (no trailing bytes)
+
+No semantic validation at this stage (index range checking belongs in a future validation pass).
+
+### Import Section (id=2)
+
+Add an `ImportEntry` struct and `decode_import_section(payload: &[u8]) → Result<Vec<ImportEntry>, DecodeError>` to each crate:
+
+```
+ImportEntry {
+    module_name: String,
+    field_name: String,
+    kind: ImportKind,
+}
+
+ImportKind {
+    Function(u32),       // type index
+    Table(TableType),
+    Memory(MemoryType),
+    Global(GlobalType),
+}
+```
+
+Decoding steps per entry:
+1. Read `module_len` (varuint32), then `module_str` (module_len bytes, UTF-8)
+2. Read `field_len` (varuint32), then `field_str` (field_len bytes, UTF-8)
+3. Read `kind` byte (external_kind: 0=Function, 1=Table, 2=Memory, 3=Global)
+4. Based on kind:
+   - Function → read type index (varuint32)
+   - Table → read elem_type (varint7, must be 0x70=anyfunc) + resizable_limits
+   - Memory → read resizable_limits
+   - Global → read value_type + mutability (varuint1)
+5. Validate payload fully consumed after all entries
+
+Helper needed: `decode_resizable_limits(reader) → Result<Limits, DecodeError>` — read flags (varuint32), initial (varuint32), optional maximum if flags & 0x1. This helper will be reused by Table/Memory section decoders later.
+
+### Shared concerns
+
+- Both decoders reuse existing `BinaryReader` / LEB128 primitives from `binary.rs`
+- Both reuse existing types (`Limits`, `TableType`, `MemoryType`, `GlobalType`, `ExternalKind`) from `types.rs`
+- New `ImportEntry` / `ImportKind` types go in `types.rs` (or a new `imports.rs`)
+- UTF-8 validation on import strings: reject invalid UTF-8 with `DecodeError`
+
+### Differential test plan (~15–20 new tests)
+
+**Function section tests:**
+- Empty function section (count=0) → empty vec
+- Single type index
+- Multiple type indices (various values)
+- Truncated payload (count says N, fewer indices present)
 - Extra trailing bytes → error
+
+**Import section tests:**
+- Empty import section (count=0) → empty vec
+- Single function import: ("env", "print", Function(0))
+- Single table import with limits
+- Single memory import with limits (with and without maximum)
+- Single global import (immutable i32)
+- Multiple mixed imports
+- Invalid external_kind byte → error
+- Invalid elem_type in table import → error
+- Truncated module name → error
+- Truncated payload mid-entry → error
+- Extra trailing bytes → error
+
+### Where to put new code
+
+- `w1/src/decode_type.rs` (or new `decode_func.rs` / `decode_import.rs`) — or extend existing `decode_type.rs` into a broader `decode.rs`
+- Recommendation: keep each decoder in its own file for clarity — e.g. `decode_function.rs`, `decode_import.rs`
+- `tests/src/test_function_section.rs`, `tests/src/test_import_section.rs`

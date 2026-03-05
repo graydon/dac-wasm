@@ -8,3 +8,5 @@ pub mod types;
 pub mod values;
 pub mod opcode;
 pub mod sections;
+pub mod decode_import;
+pub mod decode_function;
