@@ -93,6 +93,11 @@ impl Vm {
         }
     }
 
+    /// Return an immutable reference to the store.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
     /// Invoke a function by its store-level address with the given arguments.
     pub fn invoke(&mut self, func_addr: u32, args: Vec<Value>) -> Result<Vec<Value>, Trap> {
         let func = self
@@ -648,7 +653,7 @@ impl Vm {
 
     /// Call a function by its store-level address.
     fn call_function(&mut self, func_addr: u32) -> Result<(), Trap> {
-        if self.frames.len() >= 1024 {
+        if self.frames.len() >= 64 {
             return Err(Trap::CallStackExhausted);
         }
         let func = self

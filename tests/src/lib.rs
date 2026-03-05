@@ -76,3 +76,5 @@ mod test_exec_mem;
 mod test_exec_control;
 #[cfg(test)]
 mod test_exec_call;
+#[cfg(test)]
+mod test_exec_runtime;

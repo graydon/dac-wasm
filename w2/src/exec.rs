@@ -112,6 +112,11 @@ impl Vm {
         }
     }
 
+    /// Return an immutable reference to the store.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
     /// Invoke a function by its store address, passing the given arguments.
     /// Returns the result values or a trap.
     pub fn invoke(&mut self, func_addr: u32, args: Vec<Value>) -> Result<Vec<Value>, Trap> {
@@ -154,7 +159,7 @@ impl Vm {
                     end_map,
                     else_map,
                 };
-                if self.frames.len() >= 1024 {
+                if self.frames.len() >= 64 {
                     return Err(Trap::CallStackExhausted);
                 }
                 self.frames.push(frame);
@@ -686,7 +691,7 @@ impl Vm {
     /// Parameters are popped from the value stack; declared locals are
     /// zero-initialized.
     fn call_function(&mut self, func_addr: u32) -> Result<(), Trap> {
-        if self.frames.len() >= 1024 {
+        if self.frames.len() >= 64 {
             return Err(Trap::CallStackExhausted);
         }
 
@@ -735,7 +740,7 @@ impl Vm {
                     end_map,
                     else_map,
                 };
-                if self.frames.len() >= 1024 {
+                if self.frames.len() >= 64 {
                     return Err(Trap::CallStackExhausted);
                 }
                 self.frames.push(frame);
