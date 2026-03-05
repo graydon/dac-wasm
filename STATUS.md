@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit f78dddf on dev branch)
+## Current State (as of commit cfaff63 on dev branch)
 
-**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working.** 283 differential tests pass. Each crate (w1/w2/w3) has 30 source files. The `instantiate()` function allocates memories, tables, globals, and functions into the Store, copies data/element segments, wires up exports, and records the start function index. However, function bodies are stored with `code: Vec::new()` — the raw bytecode from `FunctionBody` is not yet decoded into `Vec<Instruction>` during instantiation. **No execution engine exists yet — there is no way to invoke a function and run instructions.**
+**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working. A basic execution engine skeleton exists.** 298 differential tests pass. Each crate (w1/w2/w3) has 31 source files (30 + exec.rs). The `Vm` struct has a value stack, frame stack, store, and module instances. `invoke()` pushes a frame and calls `execute_frame()`, which dispatches instructions in a loop. Currently implemented instructions: `Nop`, `Unreachable`, `I32Const`, `I64Const`, `F32Const`, `F64Const`, `Drop`, `Select`, `Return`, `End`, `GetLocal`, `SetLocal`, `TeeLocal`. All other instructions hit the `_ => unimplemented` catch-all and trap. **No arithmetic, comparison, bitwise, or global variable operations are wired up yet.**
 
 ### Completed Iterations
 
@@ -30,10 +30,11 @@
 | 14 | GlobalInstance struct (Value + mutability flag, get/set with immutability guard & type mismatch trap) | `global.rs` | 247 |
 | 15 | Store (memories/tables/globals/funcs vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
 | 16 | Module instantiation: `instantiate()` allocates memories/tables/globals/funcs into Store, evaluates init exprs, copies data & element segments, wires exports, records start func | `instantiate.rs` | 283 |
+| 17 | Execution engine skeleton: `Vm` struct, `Frame`, `invoke()`, `execute_frame()` dispatch loop; handles Nop, Unreachable, const ops, Drop, Select, Return, End, GetLocal, SetLocal, TeeLocal | `exec.rs` | 298 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 30 source files in `src/`:
+Each crate has 31 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -43,6 +44,7 @@ Each crate has 30 source files in `src/`:
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
+- **Execution engine**: `exec.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
@@ -60,6 +62,8 @@ Each crate has 30 source files in `src/`:
 - `FuncInstance`: enum with `Local { type_idx, module_idx, code: Vec<Instruction> }` and `Host { type_idx, name }`; `type_index()` accessor
 - `ModuleInstance`: holds `types: Vec<FuncType>`, `func_addrs/table_addrs/memory_addrs/global_addrs: Vec<u32>`, `export_map: Vec<(String, ExternalKind, u32)>`, `start_func: Option<u32>`; add/lookup methods, `find_export()`
 - `instantiate()`: takes `&Module` + `&mut Store`, returns `Result<ModuleInstance, Trap>`. Allocates all runtime entities, evaluates global init exprs, copies data/element segments. Currently stores `code: Vec::new()` (bytecode not yet parsed into instructions).
+- `Vm`: holds `stack: Vec<Value>`, `frames: Vec<Frame>`, `store: Store`, `modules: Vec<ModuleInstance>`; `new()`, `invoke(func_addr, args)`, `execute_frame()`
+- `Frame`: holds `locals: Vec<Value>`, `module_idx: u32`, `pc: usize`, `instructions: Vec<Instruction>`, `return_arity: usize`
 
 ## Full MVP Scope Checklist
 
@@ -84,20 +88,42 @@ Each crate has 30 source files in `src/`:
 ### Module Instantiation (COMPLETE)
 - [x] **instantiate()**: allocate memories, tables, globals, functions into Store; evaluate global init exprs; copy data segments into memory; copy element segments into table; wire up exports; record start function index
 
-### Execution Engine (NOT STARTED)
-- [ ] **Execution skeleton**: `Frame` struct (locals, return arity, instruction pointer) + `execute` function with value stack (`Vec<Value>`) + instruction dispatch loop; handle `Unreachable`, `Nop`, `End`/`Return`, and const instructions (`I32Const`, `I64Const`, `F32Const`, `F64Const`) + `Drop` + `Select`; parse function body bytecode into `Vec<Instruction>` during instantiation
-- [ ] **Variable ops**: `GetLocal`, `SetLocal`, `TeeLocal`, `GetGlobal`, `SetGlobal`
-- [ ] **Integer arithmetic**: i32/i64 add/sub/mul/div/rem/and/or/xor/shl/shr/rotl/rotr/clz/ctz/popcnt/eqz
-- [ ] **Integer comparison**: eq/ne/lt/gt/le/ge (signed + unsigned)
+### Execution Engine (IN PROGRESS)
+- [x] **Execution skeleton**: `Vm` struct, `Frame`, `invoke()`, `execute_frame()` dispatch loop; Nop, Unreachable, End/Return, const instructions (I32Const, I64Const, F32Const, F64Const), Drop, Select
+- [x] **Variable ops (local)**: GetLocal, SetLocal, TeeLocal
+- [ ] **Variable ops (global)**: GetGlobal, SetGlobal
+- [ ] **i32 arithmetic**: I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz
+- [ ] **i32 comparison**: I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU
+- [ ] **i64 arithmetic + comparison**: (same ops as i32, for 64-bit)
+- [ ] **Floating point arithmetic**: f32/f64 add/sub/mul/div/sqrt/min/max/ceil/floor/trunc/nearest/abs/neg/copysign
+- [ ] **Floating point comparison**: f32/f64 eq/ne/lt/gt/le/ge
+- [ ] **Conversions + reinterpretations**: wrap, extend, trunc, convert, demote, promote, reinterpret (21 ops)
 - [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
 - [ ] **Memory load/store**: little-endian, alignment, sign/zero extension, OOB trap
-- [ ] **Floating point arithmetic**: f32/f64 add/sub/mul/div/sqrt/min/max/ceil/floor/trunc/nearest/abs/neg/copysign
-- [ ] **Floating point comparison**: eq/ne/lt/gt/le/ge
-- [ ] **Conversions + reinterpretations**: wrap, extend, trunc, convert, demote, promote, reinterpret (21 ops)
 - [ ] **Call ops**: call, call_indirect (signature check, trap on mismatch)
 
 ### Validation (NOT STARTED)
 - [ ] Type checking (single-pass)
+
+## Next Task: Iteration 18
+
+**Goal**: Implement i32 arithmetic and comparison operations in `exec.rs` across all three crates (w1/w2/w3), plus `GetGlobal`/`SetGlobal`.
+
+**Scope** (small, well-defined increment):
+1. Add `GetGlobal(idx)` and `SetGlobal(idx)` dispatch arms in `execute_frame()` — look up the global in the store via the module's `global_addrs` indirection, call `get()`/`set()` on `GlobalInstance`.
+2. Add all **i32 arithmetic** dispatch arms (19 ops): I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz. Use wrapping arithmetic for sign-agnostic ops; trap on div/rem by zero and signed overflow (INT32_MIN / -1). Shifts mask count to 5 bits. Comparisons return i32 (0 or 1).
+3. Add all **i32 comparison** dispatch arms (10 ops): I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU.
+4. Write differential tests covering: basic add/sub/mul, division by zero trap, signed overflow trap, rem edge cases, all comparison ops, shifts/rotates, clz/ctz/popcnt/eqz, GetGlobal/SetGlobal.
+
+**Key spec semantics to respect** (from spec/Semantics.md):
+- Division/remainder by zero → `IntegerDivideByZero` trap
+- Signed division overflow (i32::MIN / -1) → `IntegerOverflow` trap
+- Signed remainder with non-zero denominator never traps (even when corresponding division would)
+- Shifts: count masked to least 5 significant bits
+- Rotates: count treated as unsigned, effectively masked to 5 bits
+- All comparison operators return i32 (1 = true, 0 = false)
+
+**Files to modify**: `w1/src/exec.rs`, `w2/src/exec.rs`, `w3/src/exec.rs`, `tests/src/test_exec.rs`, `tests/src/lib.rs` (if needed)
 - [ ] Structured control flow validation
 - [ ] Function signature matching
 - [ ] Memory/table limit constraints (max 1 each in MVP)

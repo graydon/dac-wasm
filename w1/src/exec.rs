@@ -205,6 +205,51 @@ impl Vm {
                     frame.locals[idx as usize] = val;
                 }
 
+                Instruction::GetGlobal(idx) => {
+                    let frame = self.frames.last().unwrap();
+                    let module = &self.modules[frame.module_idx as usize];
+                    let addr = module
+                        .global_addr(idx)
+                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
+                    let val = self
+                        .store
+                        .global(addr)
+                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
+                        .get();
+                    self.stack.push(val);
+                }
+
+                Instruction::SetGlobal(idx) => {
+                    let val = self
+                        .stack
+                        .pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on set_global".into()))?;
+                    let frame = self.frames.last().unwrap();
+                    let module = &self.modules[frame.module_idx as usize];
+                    let addr = module
+                        .global_addr(idx)
+                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
+                    self.store
+                        .global_mut(addr)
+                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
+                        .set(val)?;
+                }
+
+                Instruction::I32Eqz | Instruction::I32Eq | Instruction::I32Ne
+                | Instruction::I32LtS | Instruction::I32LtU
+                | Instruction::I32GtS | Instruction::I32GtU
+                | Instruction::I32LeS | Instruction::I32LeU
+                | Instruction::I32GeS | Instruction::I32GeU
+                | Instruction::I32Clz | Instruction::I32Ctz | Instruction::I32Popcnt
+                | Instruction::I32Add | Instruction::I32Sub | Instruction::I32Mul
+                | Instruction::I32DivS | Instruction::I32DivU
+                | Instruction::I32RemS | Instruction::I32RemU
+                | Instruction::I32And | Instruction::I32Or | Instruction::I32Xor
+                | Instruction::I32Shl | Instruction::I32ShrS | Instruction::I32ShrU
+                | Instruction::I32Rotl | Instruction::I32Rotr => {
+                    crate::exec_i32::exec_i32(&mut self.stack, &instr)?;
+                }
+
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));
                 }

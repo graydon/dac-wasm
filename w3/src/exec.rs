@@ -1,5 +1,6 @@
 /// Core interpreter execution engine.
 
+use crate::exec_i32;
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
@@ -214,6 +215,65 @@ impl Vm {
                     }
                     frame.locals[idx as usize] = val;
                 }
+
+                Instruction::GetGlobal(idx) => {
+                    let mod_idx = self.frames[frame_idx].module_idx;
+                    let mod_inst = self.modules.get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
+                    let addr = mod_inst.global_addr(idx)
+                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
+                    let g = self.store.global(addr)
+                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?;
+                    self.stack.push(g.get());
+                }
+
+                Instruction::SetGlobal(idx) => {
+                    let val = self.stack.pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on set_global".into()))?;
+                    let mod_idx = self.frames[frame_idx].module_idx;
+                    let mod_inst = self.modules.get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
+                    let addr = mod_inst.global_addr(idx)
+                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
+                    let g = self.store.global_mut(addr)
+                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?;
+                    g.set(val)?;
+                }
+
+                // i32 comparison
+                Instruction::I32Eqz => exec_i32::i32_eqz(&mut self.stack)?,
+                Instruction::I32Eq => exec_i32::i32_eq(&mut self.stack)?,
+                Instruction::I32Ne => exec_i32::i32_ne(&mut self.stack)?,
+                Instruction::I32LtS => exec_i32::i32_lt_s(&mut self.stack)?,
+                Instruction::I32LtU => exec_i32::i32_lt_u(&mut self.stack)?,
+                Instruction::I32GtS => exec_i32::i32_gt_s(&mut self.stack)?,
+                Instruction::I32GtU => exec_i32::i32_gt_u(&mut self.stack)?,
+                Instruction::I32LeS => exec_i32::i32_le_s(&mut self.stack)?,
+                Instruction::I32LeU => exec_i32::i32_le_u(&mut self.stack)?,
+                Instruction::I32GeS => exec_i32::i32_ge_s(&mut self.stack)?,
+                Instruction::I32GeU => exec_i32::i32_ge_u(&mut self.stack)?,
+
+                // i32 unary arithmetic
+                Instruction::I32Clz => exec_i32::i32_clz(&mut self.stack)?,
+                Instruction::I32Ctz => exec_i32::i32_ctz(&mut self.stack)?,
+                Instruction::I32Popcnt => exec_i32::i32_popcnt(&mut self.stack)?,
+
+                // i32 binary arithmetic
+                Instruction::I32Add => exec_i32::i32_add(&mut self.stack)?,
+                Instruction::I32Sub => exec_i32::i32_sub(&mut self.stack)?,
+                Instruction::I32Mul => exec_i32::i32_mul(&mut self.stack)?,
+                Instruction::I32DivS => exec_i32::i32_div_s(&mut self.stack)?,
+                Instruction::I32DivU => exec_i32::i32_div_u(&mut self.stack)?,
+                Instruction::I32RemS => exec_i32::i32_rem_s(&mut self.stack)?,
+                Instruction::I32RemU => exec_i32::i32_rem_u(&mut self.stack)?,
+                Instruction::I32And => exec_i32::i32_and(&mut self.stack)?,
+                Instruction::I32Or => exec_i32::i32_or(&mut self.stack)?,
+                Instruction::I32Xor => exec_i32::i32_xor(&mut self.stack)?,
+                Instruction::I32Shl => exec_i32::i32_shl(&mut self.stack)?,
+                Instruction::I32ShrS => exec_i32::i32_shr_s(&mut self.stack)?,
+                Instruction::I32ShrU => exec_i32::i32_shr_u(&mut self.stack)?,
+                Instruction::I32Rotl => exec_i32::i32_rotl(&mut self.stack)?,
+                Instruction::I32Rotr => exec_i32::i32_rotr(&mut self.stack)?,
 
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));
