@@ -52,3 +52,7 @@ mod test_memory;
 mod test_global;
 #[cfg(test)]
 mod test_table;
+#[cfg(test)]
+mod test_store;
+#[cfg(test)]
+mod test_module_instance;
