@@ -1,5 +1,8 @@
 // WebAssembly MVP interpreter — core type definitions
 
+pub mod binary;
+pub mod error;
+pub mod module_header;
+pub mod opcode;
 pub mod types;
 pub mod values;
-pub mod opcode;

@@ -8,19 +8,36 @@
 
 ## What Has Been Implemented
 
-**Nothing.** All three crates (w1, w2, w3) and the tests crate contain only a placeholder comment. The workspace compiles but has no types, no parser, no interpreter logic.
+### Iteration 1 — Core Types (COMPLETE, commit 43ba7c8)
+All three crates (w1, w2, w3) define the same set of core types, each in their own independent implementation:
+
+- **ValueType** enum: I32, I64, F32, F64 — with `from_byte`/`to_byte` round-trip
+- **Value** enum: I32(i32), I64(i64), F32(f32), F64(f64) — with `value_type()` and `default_for()`
+- **BlockType** enum: Value(ValueType), Empty
+- **ElemType** enum: AnyFunc
+- **FuncType** struct: params (Vec<ValueType>), returns (Vec<ValueType>)
+- **Limits** struct: initial (u32), maximum (Option<u32>)
+- **MemoryType** struct: limits
+- **TableType** struct: elem_type, limits
+- **GlobalType** struct: value_type, mutable_
+- **ExternalKind** enum: Function, Table, Memory, Global — with `from_byte`/`to_byte`
+- **Opcode** enum: all ~200 MVP opcodes with `from_byte`/`to_byte` (byte encoding values)
+
+Each crate has: `lib.rs` (re-exports modules), `types.rs`, `values.rs`, `opcode.rs`.
+
+**Differential tests** (28 tests, all passing): `test_value_type.rs`, `test_values.rs`, `test_opcode.rs`, `test_external_kind.rs` — each test exercises the same operation across w1/w2/w3 and asserts identical results.
 
 ## Full MVP Scope (from spec)
 
 ### Core Types
-- [ ] Value types: `i32`, `i64`, `f32`, `f64`
-- [ ] Block types (value_type or empty)
-- [ ] Function signatures (`func_type`: params + return)
-- [ ] Global type (value_type + mutability)
-- [ ] Table type (elem_type + limits) — MVP elem_type is always `anyfunc`
-- [ ] Memory type (limits: initial + optional max)
-- [ ] External kind (Function, Table, Memory, Global)
-- [ ] Resizable limits (flags, initial, optional maximum)
+- [x] Value types: `i32`, `i64`, `f32`, `f64`
+- [x] Block types (value_type or empty)
+- [x] Function signatures (`func_type`: params + return)
+- [x] Global type (value_type + mutability)
+- [x] Table type (elem_type + limits) — MVP elem_type is always `anyfunc`
+- [x] Memory type (limits: initial + optional max)
+- [x] External kind (Function, Table, Memory, Global)
+- [x] Resizable limits (flags, initial, optional maximum)
 
 ### Module Structure (12 sections)
 - [ ] Module preamble (magic `\0asm` + version)
@@ -97,4 +114,17 @@
 
 ## Next Task
 
-**Define core types** in all three crates: `ValueType` (I32/I64/F32/F64), `Value` (runtime values), `BlockType`, `FuncType`, `GlobalType`, `TableType`, `MemoryType`, `Limits`, `ExternalKind`, and the `Opcode` enum covering all ~200 MVP opcodes with their binary encoding values. This is the foundation everything else builds on.
+**Iteration 2 — Binary Decoding Foundation: LEB128 + Module Header**
+
+Add a `binary.rs` module to each crate implementing:
+
+1. **LEB128 decoding** — `decode_varuint32`, `decode_varint32`, `decode_varint64`, `decode_varuint7`, `decode_varuint1` (unsigned and signed variable-length integers per spec §Data Types). Each function takes `&[u8]` + offset, returns decoded value + new offset (or error).
+2. **LEB128 encoding** (for test round-tripping) — matching encode functions.
+3. **Module header validation** — read magic number (`0x6d736100` = `\0asm`) and version (`0x01`) from the first 8 bytes, returning an error for invalid magic or unsupported version.
+4. **Section framing** — parse a section header (id as `varuint7`, payload_len as `varuint32`) without interpreting the payload. Return a `RawSection { id, payload: &[u8] }` or similar.
+
+All three implementations must produce identical results for identical inputs. Differential tests should cover:
+- LEB128 round-trip for edge cases (0, 1, max varuint32, negative varint32/64, multi-byte encodings)
+- Valid module header acceptance
+- Invalid magic / wrong version rejection
+- Section header parsing from a byte sequence
