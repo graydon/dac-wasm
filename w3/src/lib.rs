@@ -16,3 +16,5 @@ pub mod decode_export;
 pub mod decode_start;
 pub mod decode_init_expr;
 pub mod decode_global;
+pub mod decode_element;
+pub mod decode_data;

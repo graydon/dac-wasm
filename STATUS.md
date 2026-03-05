@@ -59,12 +59,12 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Function section (section 3) — signature indices for internal functions
 - [x] Table section (section 4) — indirect call tables (max 1 in MVP)
 - [x] Memory section (section 5) — linear memory attributes (max 1 in MVP)
-- [ ] Global section (section 6) — global variable declarations
+- [x] Global section (section 6) — global variable declarations
 - [x] Export section (section 7) — exported definitions
 - [x] Start section (section 8) — start function index
-- [ ] Element section (section 9) — table initialization segments
+- [ ] Element section (section 9) — table initialization segments (next)
 - [ ] Code section (section 10) — function bodies (locals + bytecode)
-- [ ] Data section (section 11) — linear memory initialization segments
+- [ ] Data section (section 11) — linear memory initialization segments (next)
 - [ ] Custom/Name section (section 0) — ignored by validation
 
 ### Binary Decoding
@@ -75,13 +75,13 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Function section decoding
 - [x] Table section decoding
 - [x] Memory section decoding
-- [ ] Global section decoding
+- [x] Global section decoding
 - [x] Export section decoding
 - [x] Start section decoding
-- [ ] Element section decoding
+- [ ] Element section decoding (next)
 - [ ] Code section decoding (function bodies, local entries, bytecode)
-- [ ] Data section decoding
-- [ ] Initializer expressions (const + get_global + end)
+- [ ] Data section decoding (next)
+- [x] Initializer expressions (const + get_global + end)
 
 ### Opcodes (~200 total)
 - [ ] Control flow: `unreachable`, `nop`, `block`, `loop`, `if`, `else`, `end`, `br`, `br_if`, `br_table`, `return` (11)
@@ -163,64 +163,97 @@ All three crates implement `decode_table.rs`, `decode_memory.rs`, `decode_export
 
 **Differential tests** (126 tests total, all passing): `test_decode_table.rs`, `test_decode_memory.rs`, `test_decode_export.rs`, `test_decode_start.rs` added.
 
+### Iteration 7 — Init Expression Decoder + Global Section (id=6) Decoder (COMPLETE)
+All three crates implement `decode_init_expr.rs` and `decode_global.rs` with:
+
+- **InitExpr** enum added to types: I32Const(i32), I64Const(i64), F32Const(f32), F64Const(f64), GetGlobal(u32)
+- **decode_init_expr(reader) → Result<InitExpr, DecodeError>** — reads one const/get_global instruction + end byte. Validates only one instruction, valid opcode, end terminator.
+- **GlobalEntry** struct added to types: global_type + init expr
+- **decode_global_section(payload: &[u8]) → Result<Vec<GlobalEntry>, DecodeError>** — reads count, then per entry: global_type (value_type + mutability) + init_expr. Validates payload fully consumed.
+
+**Differential tests** (154 tests total, all passing): `test_decode_init_expr.rs`, `test_decode_global.rs` added.
+
 ## Next Task
 
-**Iteration 7 — Init Expression Decoder + Global Section (id=6) Decoder**
+**Iteration 8 — Element Section (id=9) + Data Section (id=11) Decoders**
 
-The remaining section decoders (Global, Element, Data) all require init expression (constant expression) decoding. This iteration adds the init_expr decoder and the Global section decoder. Element (id=9) and Data (id=11) will follow in iteration 8.
+Both sections use init_expr (already implemented) for offset expressions. These are the last two straightforward section decoders before the complex Code section (id=10).
 
-### Init Expression Decoder
+### Element Section (id=9)
 
-Per spec (BinaryEncoding.md / Semantics.md), init expressions are limited to:
-- `i32.const` (0x41) + varint32
-- `i64.const` (0x42) + varint64
-- `f32.const` (0x43) + 4 bytes (IEEE 754)
-- `f64.const` (0x44) + 8 bytes (IEEE 754)
-- `get_global` (0x23) + varuint32 (global index, must be immutable import)
-- `end` (0x0B) — terminates the expression
+Per spec (BinaryEncoding.md), the element section contains table initialization segments:
 
-Add `InitExpr` enum or struct to types representing the result (a single constant or global reference). Add `decode_init_expr(reader) → Result<InitExpr, DecodeError>` that reads exactly one instruction + `end`.
-
-### Global Section (id=6)
-
-Add `GlobalEntry` struct to types:
 ```
-GlobalEntry {
-    global_type: GlobalType,
-    init: InitExpr,
+element_section: count(varuint32), then count entries of:
+  table_index: varuint32  (MVP: must be 0)
+  offset:      init_expr  (table offset to start filling)
+  num_elem:    varuint32
+  elems:       num_elem × varuint32 (function indices)
+```
+
+Add `ElementSegment` struct to types:
+```
+ElementSegment {
+    table_index: u32,
+    offset: InitExpr,
+    func_indices: Vec<u32>,
 }
 ```
 
-Add `decode_global_section(payload: &[u8]) → Result<Vec<GlobalEntry>, DecodeError>`:
+Add `decode_element_section(payload: &[u8]) → Result<Vec<ElementSegment>, DecodeError>` in `decode_element.rs`.
 
-1. Read `count` (varuint32)
-2. Per entry: decode `global_type` (value_type + mutability), decode `init_expr`
-3. Validate payload fully consumed
+### Data Section (id=11)
+
+Per spec (BinaryEncoding.md), the data section contains linear memory initialization segments:
+
+```
+data_section: count(varuint32), then count entries of:
+  memory_index: varuint32  (MVP: must be 0)
+  offset:       init_expr  (memory offset to start filling)
+  size:         varuint32
+  data:         size bytes
+```
+
+Add `DataSegment` struct to types:
+```
+DataSegment {
+    memory_index: u32,
+    offset: InitExpr,
+    data: Vec<u8>,
+}
+```
+
+Add `decode_data_section(payload: &[u8]) → Result<Vec<DataSegment>, DecodeError>` in `decode_data.rs`.
 
 ### Where to put new code
 
-- New/updated files per crate: `decode_global.rs` (new), possibly `types.rs` (add `InitExpr`, `GlobalEntry`)
-- The `decode_init_expr` helper can live in `decode_global.rs` or a shared file — it will be reused by Element and Data decoders later
-- Re-export from `lib.rs` in each crate
-- New test files: `tests/src/test_decode_global.rs` (covers both init_expr and global section)
+- New files per crate (w1, w2, w3): `decode_element.rs`, `decode_data.rs`
+- Updated files per crate: `types.rs` (add `ElementSegment`, `DataSegment`), `lib.rs` (re-exports)
+- Both decoders reuse `decode_init_expr` from `decode_init_expr.rs`
+- New test files: `tests/src/test_decode_element.rs`, `tests/src/test_decode_data.rs`
+- Update `tests/src/lib.rs` to include new test modules
 
-### Differential test plan (~12–16 new tests)
+### Differential test plan (~14–18 new tests)
 
-**Init expression tests:**
-- i32.const + end → InitExpr with I32 value
-- i64.const + end → InitExpr with I64 value
-- f32.const + end → InitExpr with F32 value
-- f64.const + end → InitExpr with F64 value
-- get_global + end → InitExpr with global index
-- Missing end byte → error
-- Invalid opcode in init_expr → error
-- Multiple instructions before end → error (only one allowed)
+**Element section tests:**
+- Empty element section (count=0) → empty vec
+- Single segment: table_index=0, i32.const offset, one func index
+- Single segment with multiple func indices
+- Multiple segments
+- Segment with get_global offset
+- Truncated payload → error
+- Trailing bytes → error
 
-**Global section tests:**
-- Empty global section (count=0) → empty vec
-- Single mutable i32 global with i32.const init
-- Single immutable i64 global with i64.const init
-- Multiple globals with mixed types
-- Global with get_global init
-- Invalid value type in global_type → error
-- Truncated / trailing bytes → error
+**Data section tests:**
+- Empty data section (count=0) → empty vec
+- Single segment: memory_index=0, i32.const offset, small data blob
+- Single segment with empty data (size=0)
+- Single segment with larger data blob
+- Multiple segments
+- Segment with get_global offset
+- Truncated payload (missing data bytes) → error
+- Trailing bytes → error
+
+### Complexity
+
+Both decoders follow the exact same pattern as existing section decoders: read count, loop entries, decode fields, validate payload consumed. The init_expr reuse is straightforward. Expect ~50–60 lines of decoder code per crate per section, plus ~150–200 lines of tests per test file. Low risk, no new patterns needed.
