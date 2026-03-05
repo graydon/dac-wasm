@@ -1,7 +1,8 @@
 use crate::decode_code::FunctionBody;
+use crate::decode_export::ExportEntry;
 use crate::error::DecodeError;
 use crate::module::Module;
-use crate::types::FuncType;
+use crate::types::{ExternalKind, FuncType};
 use crate::wat_lexer::{tokenize, Token};
 use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_fields::*;
@@ -11,11 +12,7 @@ fn err(msg: &str) -> DecodeError {
     DecodeError::Other(msg.into())
 }
 
-/// Parse a complete WAT text module into the existing Module struct.
-///
-/// Supports: type, import, func, table, memory, global, export, start,
-/// elem, and data fields. Function bodies store empty code bytes;
-/// instruction parsing integration is deferred.
+/// Parse a complete WAT text module into a Module struct.
 pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
     let tokens = tokenize(input)?;
     let mut pos = 0usize;
@@ -89,7 +86,9 @@ fn dispatch_field(
             let func_idx = module.functions.len() as u32;
             if let Some(Token::Id(id)) = tokens.get(*pos) {
                 names.bind(Namespace::Func, id, func_idx);
+                *pos += 1;
             }
+            let inline_exports = parse_inline_exports(tokens, pos)?;
             names.clear_locals();
             let (type_idx, inline_ft, locals, instructions) = parse_func_field(tokens, pos, names)?;
             let tidx = match type_idx {
@@ -98,6 +97,9 @@ fn dispatch_field(
             };
             module.functions.push(tidx);
             module.code.push(FunctionBody { locals, code: vec![], parsed_instructions: Some(instructions) });
+            for name in inline_exports {
+                module.exports.push(ExportEntry { name, kind: ExternalKind::Function, index: func_idx });
+            }
         }
         "table" => {
             let idx = module.tables.len() as u32;
@@ -105,9 +107,13 @@ fn dispatch_field(
                 names.bind(Namespace::Table, id, idx);
                 *pos += 1;
             }
+            let inline_exports = parse_inline_exports(tokens, pos)?;
             let (tt, n) = parse_tabletype(&tokens[*pos..])?;
             *pos += n;
             module.tables.push(tt);
+            for name in inline_exports {
+                module.exports.push(ExportEntry { name, kind: ExternalKind::Table, index: idx });
+            }
         }
         "memory" => {
             let idx = module.memories.len() as u32;
@@ -115,9 +121,13 @@ fn dispatch_field(
                 names.bind(Namespace::Memory, id, idx);
                 *pos += 1;
             }
+            let inline_exports = parse_inline_exports(tokens, pos)?;
             let (mt, n) = parse_memtype(&tokens[*pos..])?;
             *pos += n;
             module.memories.push(mt);
+            for name in inline_exports {
+                module.exports.push(ExportEntry { name, kind: ExternalKind::Memory, index: idx });
+            }
         }
         "global" => {
             let idx = module.globals.len() as u32;
@@ -125,8 +135,12 @@ fn dispatch_field(
                 names.bind(Namespace::Global, id, idx);
                 *pos += 1;
             }
+            let inline_exports = parse_inline_exports(tokens, pos)?;
             let entry = parse_global_field(tokens, pos)?;
             module.globals.push(entry);
+            for name in inline_exports {
+                module.exports.push(ExportEntry { name, kind: ExternalKind::Global, index: idx });
+            }
         }
         "export" => {
             let entry = parse_export_field(tokens, pos, names)?;

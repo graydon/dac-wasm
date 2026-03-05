@@ -49,5 +49,7 @@ pub mod wat_parse_instr_num;
 pub mod wat_parse_instr;
 pub mod wat_parse_fold;
 pub mod wat_parse_fields;
+pub mod wat_parse_fields_aux;
+pub mod wat_parse_inline_export;
 pub mod wat_names;
 pub mod wat_parse_module;

@@ -1,5 +1,7 @@
+use crate::decode_export::ExportEntry;
 use crate::error::DecodeError;
 use crate::module::Module;
+use crate::types::ExternalKind;
 use crate::wat_lexer::{tokenize, Token};
 use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_fields::*;
@@ -56,30 +58,45 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
                 if let Some(Token::Id(name)) = tok.get(p) {
                     names.bind(Namespace::Funcs, name.clone(), idx);
                 }
-                let (ti, body) = parse_func_field(&tok, &mut p, &mut module.types, &mut names)?;
+                let (ti, body, exports) = parse_func_field(&tok, &mut p, &mut module.types, &mut names)?;
                 module.functions.push(ti);
                 module.code.push(body);
+                for ename in exports {
+                    module.exports.push(ExportEntry { name: ename, kind: ExternalKind::Function, index: idx });
+                }
             }
             "table" => {
                 let idx = module.tables.len() as u32;
                 if let Some(Token::Id(name)) = tok.get(p) {
                     names.bind(Namespace::Tables, name.clone(), idx);
                 }
-                module.tables.push(parse_table_field(&tok, &mut p)?);
+                let (t, exports) = parse_table_field(&tok, &mut p)?;
+                module.tables.push(t);
+                for ename in exports {
+                    module.exports.push(ExportEntry { name: ename, kind: ExternalKind::Table, index: idx });
+                }
             }
             "memory" => {
                 let idx = module.memories.len() as u32;
                 if let Some(Token::Id(name)) = tok.get(p) {
                     names.bind(Namespace::Memories, name.clone(), idx);
                 }
-                module.memories.push(parse_memory_field(&tok, &mut p)?);
+                let (m, exports) = parse_memory_field(&tok, &mut p)?;
+                module.memories.push(m);
+                for ename in exports {
+                    module.exports.push(ExportEntry { name: ename, kind: ExternalKind::Memory, index: idx });
+                }
             }
             "global" => {
                 let idx = module.globals.len() as u32;
                 if let Some(Token::Id(name)) = tok.get(p) {
                     names.bind(Namespace::Globals, name.clone(), idx);
                 }
-                module.globals.push(parse_global_field(&tok, &mut p)?);
+                let (g, exports) = parse_global_field(&tok, &mut p)?;
+                module.globals.push(g);
+                for ename in exports {
+                    module.exports.push(ExportEntry { name: ename, kind: ExternalKind::Global, index: idx });
+                }
             }
             "export" => module.exports.push(parse_export_field(&tok, &mut p)?),
             "start" => module.start = Some(parse_start_field(&tok, &mut p)?),

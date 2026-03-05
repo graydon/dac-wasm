@@ -41,6 +41,19 @@ fn skip_id(tok: &[Token], p: &mut usize) {
     if matches!(tok.get(*p), Some(Token::Id(_))) { *p += 1; }
 }
 
+/// Collect inline `(export "name")` abbreviations, returning the export names.
+pub fn collect_inline_exports(tok: &[Token], p: &mut usize) -> Result<Vec<String>, DecodeError> {
+    let mut out = Vec::new();
+    while matches!((tok.get(*p), tok.get(*p + 1)),
+        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "export")
+    {
+        *p += 2;
+        out.push(read_str(tok, p)?);
+        expect_rp(tok, p)?;
+    }
+    Ok(out)
+}
+
 /// Advance past the closing RParen whose matching LParen was already consumed.
 pub fn advance_past_rp(tok: &[Token], p: &mut usize) {
     let mut d = 0u32;
@@ -149,15 +162,16 @@ pub fn parse_import_field(tok: &[Token], p: &mut usize) -> Result<ImportEntry, D
     Ok(ImportEntry { module, field, kind })
 }
 
-/// `(func ...)` → (type_index, FunctionBody). Finds or creates FuncType for inline sigs.
+/// `(func ...)` → (type_index, FunctionBody, inline_export_names).
 pub fn parse_func_field(
     tok: &[Token], p: &mut usize, types: &mut Vec<FuncType>, names: &mut NameContext,
-) -> Result<(u32, FunctionBody), DecodeError> {
+) -> Result<(u32, FunctionBody, Vec<String>), DecodeError> {
     skip_id(tok, p);
     names.clear_locals();
-    // Skip inline (export ...) or (import ...) wrappers
+    let inline_exports = collect_inline_exports(tok, p)?;
+    // Skip inline (import ...) wrappers if present
     while matches!((tok.get(*p), tok.get(*p + 1)),
-        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "export" || k == "import")
+        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "import")
     { *p += 1; advance_past_rp(tok, p); }
     // Pre-scan for param names (before parse_functype consumes them)
     let mut local_idx = 0u32;
@@ -230,27 +244,30 @@ pub fn parse_func_field(
     *p += consumed;
     // Consume closing RParen of (func ...)
     expect_rp(tok, p)?;
-    Ok((type_idx, FunctionBody { locals, code: Vec::new(), parsed_instructions: Some(instrs) }))
+    Ok((type_idx, FunctionBody { locals, code: Vec::new(), parsed_instructions: Some(instrs) }, inline_exports))
 }
 
-pub fn parse_table_field(tok: &[Token], p: &mut usize) -> Result<TableType, DecodeError> {
+pub fn parse_table_field(tok: &[Token], p: &mut usize) -> Result<(TableType, Vec<String>), DecodeError> {
     skip_id(tok, p);
+    let inline_exports = collect_inline_exports(tok, p)?;
     let (t, n) = parse_tabletype(&tok[*p..])?; *p += n;
-    expect_rp(tok, p)?; Ok(t)
+    expect_rp(tok, p)?; Ok((t, inline_exports))
 }
 
-pub fn parse_memory_field(tok: &[Token], p: &mut usize) -> Result<MemoryType, DecodeError> {
+pub fn parse_memory_field(tok: &[Token], p: &mut usize) -> Result<(MemoryType, Vec<String>), DecodeError> {
     skip_id(tok, p);
+    let inline_exports = collect_inline_exports(tok, p)?;
     let (m, n) = parse_memtype(&tok[*p..])?; *p += n;
-    expect_rp(tok, p)?; Ok(m)
+    expect_rp(tok, p)?; Ok((m, inline_exports))
 }
 
-pub fn parse_global_field(tok: &[Token], p: &mut usize) -> Result<GlobalEntry, DecodeError> {
+pub fn parse_global_field(tok: &[Token], p: &mut usize) -> Result<(GlobalEntry, Vec<String>), DecodeError> {
     skip_id(tok, p);
+    let inline_exports = collect_inline_exports(tok, p)?;
     let (gt, n) = parse_globaltype(&tok[*p..])?; *p += n;
     let init = parse_init_expr(tok, p)?;
     expect_rp(tok, p)?;
-    Ok(GlobalEntry { global_type: gt, init })
+    Ok((GlobalEntry { global_type: gt, init }, inline_exports))
 }
 
 pub fn parse_export_field(tok: &[Token], p: &mut usize) -> Result<ExportEntry, DecodeError> {

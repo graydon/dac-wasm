@@ -1,17 +1,20 @@
 //! WAT module field parsers — each field kind gets its own helper.
 use crate::decode_code::{FunctionBody, LocalEntry};
-use crate::decode_data::DataSegment;
-use crate::decode_element::ElementSegment;
-use crate::decode_export::ExportEntry;
 use crate::decode_global::GlobalEntry;
 use crate::decode_import::{ImportEntry, ImportKind};
-use crate::decode_init_expr::InitExpr;
 use crate::error::DecodeError;
 use crate::module::Module;
-use crate::types::{ExternalKind, FuncType};
+use crate::types::FuncType;
 use crate::wat_lexer::Token;
 use crate::wat_names::{NameContext, Namespace};
+use crate::wat_parse_fields_aux::{parse_init_expr, resolve_or_read_u32};
+use crate::wat_parse_inline_export::{parse_inline_exports, push_inline_exports};
 use crate::wat_parse_types::*;
+
+// Re-export auxiliary parsers so module parser can use `wat_parse_fields::*`.
+pub use crate::wat_parse_fields_aux::{
+    parse_data_field, parse_elem_field, parse_export_field, parse_start_field,
+};
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
 
@@ -45,37 +48,6 @@ pub fn find_or_create_type(ft: &FuncType, m: &mut Module) -> u32 {
     for (i, t) in m.types.iter().enumerate() { if t == ft { return i as u32; } }
     m.types.push(ft.clone());
     (m.types.len() - 1) as u32
-}
-
-fn read_init_value(tokens: &[Token], pos: usize) -> Result<(InitExpr, usize), DecodeError> {
-    let kw = match tokens.get(pos) {
-        Some(Token::Keyword(k)) => k.as_str(),
-        _ => return Err(err("expected init expression keyword")),
-    };
-    let p = pos + 1;
-    match (kw, tokens.get(p)) {
-        ("i32.const", Some(Token::UnsignedInt(v))) => Ok((InitExpr::I32Const(*v as i32), p+1)),
-        ("i32.const", Some(Token::SignedInt(v))) => Ok((InitExpr::I32Const(*v as i32), p+1)),
-        ("i64.const", Some(Token::UnsignedInt(v))) => Ok((InitExpr::I64Const(*v as i64), p+1)),
-        ("i64.const", Some(Token::SignedInt(v))) => Ok((InitExpr::I64Const(*v as i64), p+1)),
-        ("f32.const", Some(Token::Float(v))) => Ok((InitExpr::F32Const(*v as f32), p+1)),
-        ("f32.const", Some(Token::UnsignedInt(v))) => Ok((InitExpr::F32Const(*v as f32), p+1)),
-        ("f64.const", Some(Token::Float(v))) => Ok((InitExpr::F64Const(*v), p+1)),
-        ("f64.const", Some(Token::UnsignedInt(v))) => Ok((InitExpr::F64Const(*v as f64), p+1)),
-        ("global.get", _) => { let (idx, n) = read_u32(tokens, p)?; Ok((InitExpr::GlobalGet(idx), n)) }
-        _ => Err(err("invalid init expression")),
-    }
-}
-pub fn parse_init_expr(tokens: &[Token]) -> Result<(InitExpr, usize), DecodeError> {
-    let w = is_lparen_kw(tokens, 0, "offset");
-    // Check for folded form: (i32.const 0) — LParen then keyword that is an init expr
-    let folded = !w && matches!(tokens.first(), Some(Token::LParen))
-        && matches!(tokens.get(1), Some(Token::Keyword(k))
-            if k.ends_with(".const") || k == "global.get");
-    let start = if w { 2 } else if folded { 1 } else { 0 };
-    let (expr, mut p) = read_init_value(tokens, start)?;
-    if w || folded { p = expect_rparen(tokens, p)?; }
-    Ok((expr, p))
 }
 pub fn parse_type_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
     let mut pos = skip_id(tokens, 0);
@@ -118,7 +90,10 @@ pub fn parse_import_field(tokens: &[Token], m: &mut Module) -> Result<usize, Dec
     Ok(pos)
 }
 pub fn parse_func_field(tokens: &[Token], m: &mut Module, names: &mut NameContext) -> Result<usize, DecodeError> {
+    let func_idx = m.functions.len() as u32;
     let mut pos = skip_id(tokens, 0);
+    let (inline_exports, new_pos) = parse_inline_exports(tokens, pos)?;
+    pos = new_pos;
     names.clear_namespace(Namespace::Local);
     // Bind params as locals
     let mut local_idx: u32 = 0;
@@ -167,79 +142,35 @@ pub fn parse_func_field(tokens: &[Token], m: &mut Module, names: &mut NameContex
     pos += n;
     m.functions.push(idx);
     m.code.push(FunctionBody { locals, code: Vec::new(), parsed_instructions: Some(instrs) });
+    push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Function, func_idx);
     Ok(pos)
 }
 
-fn resolve_or_read_u32(
-    tokens: &[Token], pos: usize, ns: Namespace, names: &NameContext,
-) -> Result<(u32, usize), DecodeError> {
-    match tokens.get(pos) {
-        Some(Token::Id(name)) => match names.resolve(ns, name) {
-            Some(idx) => Ok((idx, pos + 1)),
-            None => Err(err(&format!("unresolved name: {}", name))),
-        },
-        _ => read_u32(tokens, pos),
-    }
-}
 pub fn parse_table_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
+    let tbl_idx = m.tables.len() as u32;
     let pos = skip_id(tokens, 0);
+    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
     let (tt, n) = parse_tabletype(&tokens[pos..])?;
     m.tables.push(tt);
+    push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Table, tbl_idx);
     Ok(pos + n)
 }
 pub fn parse_memory_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
+    let mem_idx = m.memories.len() as u32;
     let pos = skip_id(tokens, 0);
+    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
     let (mt, n) = parse_memtype(&tokens[pos..])?;
     m.memories.push(mt);
+    push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Memory, mem_idx);
     Ok(pos + n)
 }
 pub fn parse_global_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
+    let glb_idx = m.globals.len() as u32;
     let pos = skip_id(tokens, 0);
+    let (inline_exports, pos) = parse_inline_exports(tokens, pos)?;
     let (gt, n) = parse_globaltype(&tokens[pos..])?;
     let (init, n2) = parse_init_expr(&tokens[pos + n..])?;
     m.globals.push(GlobalEntry { global_type: gt, init });
+    push_inline_exports(m, &inline_exports, crate::types::ExternalKind::Global, glb_idx);
     Ok(pos + n + n2)
-}
-pub fn parse_export_field(tokens: &[Token], m: &mut Module, names: &NameContext) -> Result<usize, DecodeError> {
-    let (name, mut pos) = read_string(tokens, 0)?;
-    if !matches!(tokens.get(pos), Some(Token::LParen)) { return Err(err("expected '('")); }
-    pos += 1;
-    let (kind, ns) = match tokens.get(pos) {
-        Some(Token::Keyword(k)) => { pos += 1; match k.as_str() {
-            "func" => (ExternalKind::Function, Namespace::Func),
-            "table" => (ExternalKind::Table, Namespace::Table),
-            "memory" => (ExternalKind::Memory, Namespace::Memory),
-            "global" => (ExternalKind::Global, Namespace::Global),
-            _ => return Err(err("unknown export kind")),
-        }}
-        _ => return Err(err("expected export kind")),
-    };
-    let (index, p) = resolve_or_read_u32(tokens, pos, ns, names)?;
-    pos = expect_rparen(tokens, p)?;
-    m.exports.push(ExportEntry { name, kind, index });
-    Ok(pos)
-}
-pub fn parse_start_field(tokens: &[Token], m: &mut Module, names: &NameContext) -> Result<usize, DecodeError> {
-    let (idx, pos) = resolve_or_read_u32(tokens, 0, Namespace::Func, names)?;
-    m.start = Some(idx);
-    Ok(pos)
-}
-pub fn parse_elem_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
-    let (table_index, mut pos) = read_u32(tokens, 0)?;
-    let (offset, n) = parse_init_expr(&tokens[pos..])?; pos += n;
-    let mut func_indices = Vec::new();
-    while matches!(tokens.get(pos), Some(Token::UnsignedInt(_))) {
-        let (idx, p) = read_u32(tokens, pos)?;
-        func_indices.push(idx); pos = p;
-    }
-    m.elements.push(ElementSegment { table_index, offset, func_indices });
-    Ok(pos)
-}
-pub fn parse_data_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
-    let (memory_index, mut pos) = read_u32(tokens, 0)?;
-    let (offset, n) = parse_init_expr(&tokens[pos..])?; pos += n;
-    let mut data = Vec::new();
-    while let Some(Token::Str(b)) = tokens.get(pos) { data.extend_from_slice(b); pos += 1; }
-    m.data.push(DataSegment { memory_index, offset, data });
-    Ok(pos)
 }

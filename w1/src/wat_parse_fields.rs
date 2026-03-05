@@ -174,11 +174,26 @@ fn parse_typeuse_index(tokens: &[Token], pos: &mut usize) -> Result<u32, DecodeE
     }
 }
 
+/// Parse inline `(export "name")` abbreviations. Returns the export names found.
+pub fn parse_inline_exports(tokens: &[Token], pos: &mut usize) -> Result<Vec<String>, DecodeError> {
+    let mut names = Vec::new();
+    while matches!(
+        (tokens.get(*pos), tokens.get(*pos + 1)),
+        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "export"
+    ) {
+        *pos += 2; // consume LParen + "export"
+        let name = expect_string(tokens, pos)?;
+        expect_rparen(tokens, pos)?;
+        names.push(name);
+    }
+    Ok(names)
+}
+
 /// Parse a func field body. Returns (type_idx_or_None, inline FuncType, locals, instructions).
+/// Caller must consume the optional $id before calling this.
 pub fn parse_func_field(
     tokens: &[Token], pos: &mut usize, names: &mut NameContext,
 ) -> Result<(Option<u32>, FuncType, Vec<LocalEntry>, Vec<Instruction>), DecodeError> {
-    if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
     let mut type_idx = None;
     if matches!((tokens.get(*pos), tokens.get(*pos + 1)),
                 (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type") {
