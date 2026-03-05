@@ -154,7 +154,7 @@ impl Vm {
                         "host function '{}' (index {}) not registered", name, host_index
                     )))?;
 
-                // Determine parameter count from the function type.
+                // Determine return arity from the function type.
                 // Use module 0 as fallback for host type resolution.
                 let mod_idx = self.frames.last().map(|f| f.module_idx as usize).unwrap_or(0);
                 let func_type = self
@@ -166,22 +166,11 @@ impl Vm {
                     .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
                     .clone();
 
-                let param_count = func_type.params.len();
                 let return_arity = func_type.results.len();
 
-                // Pop arguments from the stack.
-                let mut host_args = Vec::with_capacity(param_count);
-                for _ in 0..param_count {
-                    host_args.push(
-                        self.stack
-                            .pop()
-                            .ok_or_else(|| Trap::Other("stack underflow on host call".into()))?,
-                    );
-                }
-                host_args.reverse();
-
-                // Invoke the host callback (no &mut self borrow conflict).
-                let results = callback(&host_args)?;
+                // Use the args already passed in by the caller (popped from the stack
+                // at the Call/CallIndirect site or provided by the top-level invoke).
+                let results = callback(&args)?;
 
                 if results.len() != return_arity {
                     return Err(Trap::Other(format!(
