@@ -66,3 +66,5 @@ mod test_exec_i32;
 mod test_exec_i64;
 #[cfg(test)]
 mod test_exec_f32;
+#[cfg(test)]
+mod test_exec_f64;
