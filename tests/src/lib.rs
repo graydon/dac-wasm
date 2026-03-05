@@ -97,5 +97,8 @@ mod test_wat_lexer;
 #[cfg(test)]
 mod test_wat_parse_types;
 #[cfg(test)]
-mod test_wat_parse_instr;#[cfg(test)]
+mod test_wat_parse_instr;
+#[cfg(test)]
 mod test_wat_parse_module;
+#[cfg(test)]
+mod test_wat_exec;
