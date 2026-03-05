@@ -1,4 +1,4 @@
-use crate::exec::Vm;
+use crate::exec_call::Vm;
 use crate::instruction::{Instruction, MemArg};
 use crate::trap::Trap;
 use crate::values::Value;

@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 44)
+## Current State (as of iteration 46)
 
-**533 differential tests pass across 44 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including `call_indirect (type N)` syntax (iter 43) and WAT folded s-expressions (iter 44). The folded form `(i32.add (i32.const 1) (i32.const 2))` is now fully supported, along with folded `block`, `loop`, `if/then/else`, mixed flat+folded, and folded init expressions. The biggest remaining gap is name resolution (`$name` → index). Secondary gaps: `exec.rs` still over target (452–494 lines).
+**541 differential tests pass across 46 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), and exec.rs refactor (iter 46). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: more stress tests, optional validation, and minor cleanup.
 
 ## Project Structure
 
@@ -68,6 +68,8 @@
 | 42 | WAT call_indirect tests (dispatch table, OOB, recursive fib) | 520 |
 | 43 | `call_indirect (type N)` syntax in all 3 instruction parsers | 521 |
 | 44 | WAT folded s-expressions + folded init expressions | 533 |
+| 45 | WAT name resolution ($name → index) | 541 |
+| 46 | Refactor: extract exec_call.rs from exec.rs | 541 |
 
 ### Module Structure per Crate (w1/w2/w3)
 

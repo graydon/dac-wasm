@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::exec_call;
 use crate::exec_control;
 use crate::exec_control::Label;
 use crate::exec_i32;
@@ -10,7 +11,6 @@ use crate::exec_f32;
 use crate::exec_f64;
 use crate::exec_conv;
 use crate::exec_mem;
-use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
 use crate::store::Store;
@@ -172,57 +172,11 @@ impl Vm {
                 }
 
                 Instruction::Call(func_idx) => {
-                    let frame = self.frames.last().unwrap();
-                    let module_idx = frame.module_idx;
-                    let func_addr = self.modules[module_idx as usize]
-                        .func_addr(func_idx)
-                        .ok_or_else(|| Trap::Other("call: undefined function index".into()))?;
-                    self.call_function(func_addr)?;
+                    exec_call::exec_call(self, func_idx)?;
                 }
 
                 Instruction::CallIndirect(type_idx) => {
-                    let idx_val = self.stack.pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on call_indirect".into()))?;
-                    let table_idx = match idx_val {
-                        Value::I32(v) => v as u32,
-                        _ => return Err(Trap::Other("call_indirect index must be i32".into())),
-                    };
-                    let frame = self.frames.last().unwrap();
-                    let module_idx = frame.module_idx;
-                    let module = &self.modules[module_idx as usize];
-                    // MVP: always table 0
-                    let table_addr = module.table_addr(0)
-                        .ok_or_else(|| Trap::Other("call_indirect: no table".into()))?;
-                    let func_ref = self.store.table(table_addr)
-                        .ok_or_else(|| Trap::Other("call_indirect: table not found".into()))?
-                        .get(table_idx)?;
-                    let func_addr = func_ref
-                        .ok_or(Trap::UninitializedElement)?;
-                    // Type check: compare expected signature with actual
-                    let expected_type = module.types.get(type_idx as usize)
-                        .ok_or_else(|| Trap::Other("call_indirect: invalid type index".into()))?
-                        .clone();
-                    let func = self.store.func(func_addr)
-                        .ok_or_else(|| Trap::Other("call_indirect: undefined function".into()))?
-                        .clone();
-                    let actual_type = {
-                        let (ft_idx, fm_idx) = match &func {
-                            FuncInstance::Local { type_idx, module_idx, .. } => (*type_idx, *module_idx),
-                            FuncInstance::Host { type_idx, .. } => {
-                                // Host functions use the calling module's type space
-                                (*type_idx, module_idx as u32)
-                            }
-                        };
-                        self.modules[fm_idx as usize]
-                            .types
-                            .get(ft_idx as usize)
-                            .ok_or_else(|| Trap::Other("call_indirect: bad func type".into()))?
-                            .clone()
-                    };
-                    if actual_type != expected_type {
-                        return Err(Trap::IndirectCallTypeMismatch);
-                    }
-                    self.call_function(func_addr)?;
+                    exec_call::exec_call_indirect(self, type_idx)?;
                 }
 
                 Instruction::I32Const(v) => self.stack.push(Value::I32(v)),
@@ -231,29 +185,11 @@ impl Vm {
                 Instruction::F64Const(v) => self.stack.push(Value::F64(v)),
 
                 Instruction::Drop => {
-                    self.stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on drop".into()))?;
+                    exec_call::exec_drop(&mut self.stack)?;
                 }
 
                 Instruction::Select => {
-                    let c = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on select".into()))?;
-                    let val2 = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on select".into()))?;
-                    let val1 = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on select".into()))?;
-                    let cond = match c {
-                        Value::I32(v) => v != 0,
-                        _ => return Err(Trap::Other("select condition must be i32".into())),
-                    };
-                    self.stack.push(if cond { val1 } else { val2 });
+                    exec_call::exec_select(&mut self.stack)?;
                 }
 
                 Instruction::Return => {
@@ -272,61 +208,26 @@ impl Vm {
 
                 Instruction::GetLocal(idx) => {
                     let frame = self.frames.last().unwrap();
-                    let val = frame
-                        .locals
-                        .get(idx as usize)
-                        .ok_or_else(|| Trap::Other("local index out of bounds".into()))?
-                        .clone();
-                    self.stack.push(val);
+                    exec_call::exec_get_local(&mut self.stack, &frame.locals, idx)?;
                 }
 
                 Instruction::SetLocal(idx) => {
-                    let val = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on set_local".into()))?;
                     let frame = self.frames.last_mut().unwrap();
-                    if (idx as usize) >= frame.locals.len() {
-                        return Err(Trap::Other("local index out of bounds".into()));
-                    }
-                    frame.locals[idx as usize] = val;
+                    exec_call::exec_set_local(&mut self.stack, &mut frame.locals, idx)?;
                 }
 
                 Instruction::TeeLocal(idx) => {
-                    let val = self
-                        .stack
-                        .last()
-                        .ok_or_else(|| Trap::Other("stack underflow on tee_local".into()))?
-                        .clone();
                     let frame = self.frames.last_mut().unwrap();
-                    if (idx as usize) >= frame.locals.len() {
-                        return Err(Trap::Other("local index out of bounds".into()));
-                    }
-                    frame.locals[idx as usize] = val;
+                    exec_call::exec_tee_local(&self.stack, &mut frame.locals, idx)?;
                 }
 
                 // ---- Global access ----
                 Instruction::GetGlobal(idx) => {
-                    let frame = self.frames.last().unwrap();
-                    let module = &self.modules[frame.module_idx as usize];
-                    let addr = module.global_addr(idx)
-                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
-                    let val = self.store.global(addr)
-                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
-                        .get();
-                    self.stack.push(val);
+                    exec_call::exec_get_global(self, idx)?;
                 }
 
                 Instruction::SetGlobal(idx) => {
-                    let val = self.stack.pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on set_global".into()))?;
-                    let frame = self.frames.last().unwrap();
-                    let module = &self.modules[frame.module_idx as usize];
-                    let addr = module.global_addr(idx)
-                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
-                    self.store.global_mut(addr)
-                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
-                        .set(val)?;
+                    exec_call::exec_set_global(self, idx)?;
                 }
 
                 // ---- i32 comparison ----

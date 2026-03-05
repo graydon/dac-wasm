@@ -1,6 +1,6 @@
 /// Module-linking and invocation methods for the VM.
 
-use crate::exec::{Frame, Vm};
+use crate::exec_call::{Frame, Vm};
 use crate::func_instance::FuncInstance;
 use crate::import_value::ImportValue;
 use crate::module::Module;

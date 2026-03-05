@@ -31,6 +31,7 @@ pub mod trap;
 pub mod types;
 pub mod values;
 pub mod exec;
+pub mod exec_call;
 pub mod vm_link;
 pub mod exec_control;
 pub mod exec_i32;

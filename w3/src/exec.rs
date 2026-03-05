@@ -1,27 +1,13 @@
 /// Core interpreter execution engine.
 
 use crate::{exec_i32, exec_i64, exec_f32, exec_f64, exec_conv, exec_mem, exec_control};
-use crate::func_instance::FuncInstance;
 use crate::{instruction::Instruction, module_instance::ModuleInstance, store::Store, trap::Trap};
 use crate::values::Value;
 
+// Re-export types moved to exec_call so the public API stays the same.
+pub use crate::exec_call::{Frame, HostFunc};
 // Re-export control-flow types so the public API stays the same.
 pub use crate::exec_control::{BranchTargets, Label, LabelKind, compute_branch_targets};
-
-/// Type alias for a host function callback.
-pub type HostFunc = dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>;
-
-/// A single call frame on the VM call stack.
-#[derive(Debug)]
-pub struct Frame {
-    pub locals: Vec<Value>,
-    pub module_idx: u32,
-    pub pc: usize,
-    pub instructions: Vec<Instruction>,
-    pub return_arity: usize,
-    pub labels: Vec<Label>,
-    pub branch_targets: BranchTargets,
-}
 
 /// The virtual machine state: operand stack, call frames, store, and module instances.
 pub struct Vm {
@@ -127,114 +113,11 @@ impl Vm {
                 }
 
                 Instruction::Call(func_idx) => {
-                    let mod_idx = self.frames[frame_idx].module_idx;
-                    let mod_inst = self
-                        .modules
-                        .get(mod_idx as usize)
-                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
-                    let func_addr = mod_inst
-                        .func_addr(func_idx)
-                        .ok_or_else(|| Trap::Other("function index out of bounds".into()))?;
-                    let func = self
-                        .store
-                        .func(func_addr)
-                        .ok_or_else(|| Trap::Other("function address out of bounds".into()))?
-                        .clone();
-                    let type_idx = func.type_index();
-                    // Use the target function's owning module for type resolution,
-                    // not the calling module, since type_idx is relative to that module.
-                    let target_mod_idx = match &func {
-                        FuncInstance::Local { module_idx, .. } => *module_idx,
-                        FuncInstance::Host { .. } => mod_idx,
-                    };
-                    let func_type = self
-                        .modules
-                        .get(target_mod_idx as usize)
-                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
-                        .types
-                        .get(type_idx as usize)
-                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
-                        .clone();
-                    let param_count = func_type.params.len();
-                    let mut args = Vec::with_capacity(param_count);
-                    for _ in 0..param_count {
-                        args.push(
-                            self.stack
-                                .pop()
-                                .ok_or_else(|| Trap::Other("stack underflow on call".into()))?,
-                        );
-                    }
-                    args.reverse();
-                    let results = self.invoke(func_addr, args)?;
-                    self.stack.extend(results);
+                    self.exec_call(frame_idx, func_idx)?;
                 }
 
                 Instruction::CallIndirect(type_idx) => {
-                    let idx_val = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on call_indirect".into()))?;
-                    let elem_idx = match idx_val {
-                        Value::I32(n) => n as u32,
-                        _ => return Err(Trap::Other("call_indirect index must be i32".into())),
-                    };
-                    let mod_idx = self.frames[frame_idx].module_idx;
-                    let mod_inst = self
-                        .modules
-                        .get(mod_idx as usize)
-                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
-                    let table_addr = mod_inst
-                        .table_addr(0)
-                        .ok_or_else(|| Trap::Other("table 0 not found".into()))?;
-                    let func_addr = self
-                        .store
-                        .table(table_addr)
-                        .ok_or(Trap::UndefinedElement)?
-                        .get(elem_idx)?
-                        .ok_or(Trap::UninitializedElement)?;
-                    let func = self
-                        .store
-                        .func(func_addr)
-                        .ok_or_else(|| Trap::Other("function address out of bounds".into()))?
-                        .clone();
-                    // Validate type: compare expected vs actual function type structurally.
-                    let expected_type = self
-                        .modules
-                        .get(mod_idx as usize)
-                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
-                        .types
-                        .get(type_idx as usize)
-                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
-                        .clone();
-                    // Get actual type from the function's owning module.
-                    let actual_mod_idx = match &func {
-                        FuncInstance::Local { module_idx, .. } => *module_idx,
-                        FuncInstance::Host { .. } => mod_idx,
-                    };
-                    let actual_type_idx = func.type_index();
-                    let actual_type = self
-                        .modules
-                        .get(actual_mod_idx as usize)
-                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
-                        .types
-                        .get(actual_type_idx as usize)
-                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
-                        .clone();
-                    if expected_type != actual_type {
-                        return Err(Trap::IndirectCallTypeMismatch);
-                    }
-                    let param_count = expected_type.params.len();
-                    let mut args = Vec::with_capacity(param_count);
-                    for _ in 0..param_count {
-                        args.push(
-                            self.stack.pop().ok_or_else(|| {
-                                Trap::Other("stack underflow on call_indirect".into())
-                            })?,
-                        );
-                    }
-                    args.reverse();
-                    let results = self.invoke(func_addr, args)?;
-                    self.stack.extend(results);
+                    self.exec_call_indirect(frame_idx, type_idx)?;
                 }
 
                 Instruction::I32Const(v) => {
