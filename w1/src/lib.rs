@@ -14,6 +14,7 @@ pub mod decode_start;
 pub mod decode_table;
 pub mod decode_type;
 pub mod error;
+pub mod global;
 pub mod instruction;
 pub mod memory;
 pub mod module;

@@ -24,3 +24,4 @@ pub mod sections;
 pub mod table;
 pub mod trap;
 pub mod memory;
+pub mod global;
