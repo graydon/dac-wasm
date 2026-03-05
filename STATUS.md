@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of iteration 40)
+## Current State (as of iteration 41)
 
-**All binary decoding, runtime data structures, module instantiation, execution of ALL ~172 MVP instruction variants, and the full WAT text format pipeline (lexer → type parser → instruction parser → module parser → execution) are complete and working end-to-end.** 503 differential tests pass across 40 iterations. Each crate (w1/w2/w3) has 46–48 source files. The WAT→execution bridge was wired in iter 40: WAT-parsed modules now produce `FunctionBody` entries with populated instructions (via `parsed_instructions` field), and `instantiate()` uses them when present, falling back to binary `parse_instructions()` for `.wasm`-sourced bodies.
+**All binary decoding, runtime data structures, module instantiation, execution of ALL ~172 MVP instruction variants, and the full WAT text format pipeline (lexer → type parser → instruction parser → module parser → execution) are complete and working end-to-end.** 515 differential tests pass across 41 iterations. Each crate (w1/w2/w3) has 46–48 source files. The WAT→execution bridge was wired in iter 40; iter 41 extended WAT exec coverage with 12 more tests (select, drop, br_table, memory ops, conversions, data segments, traps). **The weakest area is WAT call_indirect — the instruction parser supports it, but there are zero WAT end-to-end tests exercising table + elem + call_indirect together.** Validation/type-checking remains not started.
 
 ### Crate Sizes
 
@@ -17,8 +17,8 @@
 | w1 | 47 | 5,851 |
 | w2 | 46 | 5,943 |
 | w3 | 48 | 5,990 |
-| tests | 52 | 10,098 |
-| **Total** | **193** | **27,882** |
+| tests | 53 | 10,300 |
+| **Total** | **194** | **28,084** |
 
 ### Completed Iterations
 
@@ -36,7 +36,7 @@
 | 10 | Module struct + decode_module() integration (all sections aggregated) | `module.rs` | 187 |
 | 11 | Instruction enum (~172 variants) + parse_instructions() parser; MemArg | `instruction.rs` | 203 |
 | 12 | Trap enum (11 variants + Other) + Memory struct (page-based linear memory with typed LE read/write, grow, OOB traps) | `trap.rs`, `memory.rs` | 223 |
-| 13 | Table struct (runtime table instance: Option<u32> elements, bounds-checked get/set, grow, OOB/uninit traps) | `table.rs` | 234 |
+| 13 | Table struct (runtime table instance: Option<u32> elements, bounds-checked get/set, grow, OOB traps) | `table.rs` | 234 |
 | 14 | GlobalInstance struct (Value + mutability flag, get/set with immutability guard & type mismatch trap) | `global.rs` | 247 |
 | 15 | Store (memories/tables/globals/funcs vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
 | 16 | Module instantiation: `instantiate()` allocates memories/tables/globals/funcs into Store, evaluates init exprs, copies data & element segments, wires exports, records start func | `instantiate.rs` | 283 |
@@ -64,6 +64,7 @@
 | 38 | WAT module parser: `parse_module()` parses full `(module ...)` WAT text into `Module` struct, with field parsing in `wat_parse_fields.rs`. 24 new tests. | `wat_parse_module.rs`, `wat_parse_fields.rs` | 493 |
 | 39 | Refactored `exec.rs` in all 3 crates: extracted `vm_link.rs` (add_module, host-func registration, import resolution) in w1/w2/w3; w3 also extracted `vm_dispatch.rs`. Pure structural refactor. | `vm_link.rs`, `vm_dispatch.rs` | 493 |
 | 40 | WAT→execution bridge: wired `wat_parse_instr::parse_instructions()` into `parse_func_field()`; added `parsed_instructions: Option<Vec<Instruction>>` to `FunctionBody`; `instantiate()` prefers parsed instructions over binary decode. 10 new end-to-end WAT exec tests (`test_wat_exec.rs`). | `wat_parse_fields.rs`, `decode_code.rs`, `instantiate.rs`, `test_wat_exec.rs` | 503 |
+| 41 | Extended WAT end-to-end tests: select, drop, br_table, memory.grow, memory.size, f32.add, i32.wrap_i64, i64.extend_i32_s, unreachable trap, data segment init, nop, i32.and. 12 new tests (`test_wat_exec_ext.rs`). | `test_wat_exec_ext.rs` | 515 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -160,82 +161,94 @@ Each crate has 46–48 source files in `src/`:
 - [x] **Type parser** (iter 36): parse value types, function types, limits, memory/table/global types from token streams
 - [x] **Instruction parser** (iter 37): `parse_instruction()`/`parse_instructions()` + keyword mapping
 - [x] **Module parser** (iter 38): `parse_module()` parses full `(module ...)` WAT into `Module` struct
-- [x] **WAT→execution bridge** (iter 40): `parse_func_field()` calls `wat_parse_instr::parse_instructions()` to populate `FunctionBody.parsed_instructions`; `instantiate()` uses them when present. 10 end-to-end tests confirm the pipeline works.
+- [x] **WAT→execution bridge** (iter 40): `parse_func_field()` calls `wat_parse_instr::parse_instructions()` to populate `FunctionBody.parsed_instructions`; `instantiate()` uses them when present.
+- [x] **Extended WAT exec tests** (iter 41): 12 more tests — select, drop, br_table, memory ops, conversions, data segments, traps.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
 
 ## WAT End-to-End Test Coverage Analysis
 
-The 10 tests in `test_wat_exec.rs` cover a basic cross-section but leave many features untested via the WAT path:
+22 WAT→exec tests across `test_wat_exec.rs` (10) and `test_wat_exec_ext.rs` (12).
 
-**Covered:** i32.const, i32.add, i64.mul, local.get/set, if/else with result, block/loop with br_if, direct call, global.get/set, i32.store/load, f64.mul/const
+**Covered via WAT end-to-end:** i32.const, i32.add, i64.mul, local.get/set, if/else, block/loop/br_if, br_table, direct call, global.get/set, i32.store/load, f64.mul/const, select, drop, memory.grow, memory.size, f32.add, i32.wrap_i64, i64.extend_i32_s, unreachable trap, data segment init, nop, i32.and
 
-**NOT covered via WAT end-to-end:**
-- **Control flow edge cases**: br_table, nested blocks with multi-level br, if-without-else, deeply nested loops
-- **call_indirect** (table + elem segment + type-checked indirect call)
-- **select, drop, tee_local, unreachable** (basic stack ops)
-- **memory.size / memory.grow** (runtime memory management)
-- **f32 ops** (no f32 WAT tests at all)
-- **Conversion ops** (i32.trunc_f64_s, f64.convert_i32_s, i32.wrap_i64, etc.)
-- **Data segments** (WAT data section → memory initialization)
-- **Element segments** (WAT elem section → table initialization)
-- **Start function** via WAT
+**NOT covered via WAT end-to-end (key gap):**
+- **call_indirect** (table + elem segment + type-checked indirect call) — the #1 untested WAT feature
+- **call_indirect type mismatch trap** via WAT
+- **Element segments populating tables** via WAT
+- **tee_local**
+- **if-without-else** (implicit else branch)
+- **Nested blocks with multi-level br** (br 2 from 3-deep nesting)
 - **Multiple exports** from a single WAT module
-- **Trap paths** via WAT (unreachable, div-by-zero, OOB memory, etc.)
+- **Start function** via WAT
+- **i32.div_s / i64.div_s zero trap** via WAT
+- **OOB memory access trap** via WAT
+- **f64 conversion traps** (e.g. i32.trunc_f64_s of NaN)
+- **Recursive calls** via WAT (fibonacci, etc.)
 
 ## Comprehensive Gap Analysis
 
 ### Bugs / Hardening
 1. ~~**No call stack depth limit**~~ — FIXED in iter 26.
 2. ~~**Start function not invoked**~~ — FIXED in iter 26.
-3. **Dead catch-all arm** — `exec.rs` has `_ => Trap::Other("unimplemented instruction")` which is unreachable. Harmless but could be replaced with `unreachable!()` or removed after adding `#[deny(unreachable_patterns)]`.
+3. **Dead catch-all arm** — `exec.rs` has `_ => Trap::Other("unimplemented instruction")` which is unreachable. Harmless but could be replaced with `unreachable!()`.
 
 ### Missing Features (beyond instruction dispatch)
 4. ~~**Memory/table/global import resolution**~~ — FIXED in iter 29.
 5. ~~**Host function calls**~~ — FIXED in iter 30.
-6. **Validation / type checking** — no pre-execution validation pass.
+6. **Validation / type checking** — no pre-execution validation pass. The only un-started MVP spec area.
 7. ~~**Multi-module linking**~~ — FIXED in iter 31.
 8. ~~**WAT→execution bridge**~~ — FIXED in iter 40.
 
-### Test Coverage Gaps
-9. **WAT end-to-end breadth** — Only 10 of the many MVP features are tested through WAT→exec. See the detailed list above. This is the #1 gap: the pipeline works but is lightly validated.
-10. **Edge-case coverage for control flow** — nested block/loop/if combinations, multi-value BrTable with many targets, deeply nested Br targeting outer labels could use more tests (both binary and WAT paths).
-11. **Edge-case coverage for conversions** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...).
-12. **Trap-path WAT tests** — no WAT tests that intentionally trigger traps (unreachable, div-by-zero, OOB memory access, call_indirect type mismatch).
+### Test Coverage Gaps (ranked by risk)
+9. **WAT call_indirect** — The instruction parser handles `call_indirect`, elem/table sections are parsed, and binary-path tests exist (iter 25), but the WAT pipeline has never been tested end-to-end with table + elem + call_indirect. This is the highest-risk gap: a subtle parse/instantiation bug specific to the WAT path could lurk undetected.
+10. **WAT trap-path diversity** — Only unreachable tested. No WAT tests for div-by-zero, OOB memory, trunc-of-NaN, call_indirect type mismatch.
+11. **Recursive WAT calls** — No fibonacci/factorial style recursive call tests through WAT pipeline.
+12. **Edge-case control flow** — Deeply nested br, if-without-else, multi-result blocks could expose WAT-specific issues.
 
-## Large File Analysis (source files over 200 lines)
+## Files Over 200-Line Target
 
-| File | Lines | Notes |
-|------|-------|-------|
-| w3/src/instruction.rs | 522 | Declarative enum + parser. Acceptable. |
-| w2/src/instruction.rs | 511 | Same. Acceptable. |
-| w2/src/exec.rs | 494 | **Needs further splitting.** Still 2.5× the 200-line target. |
-| w3/src/exec.rs | 494 | **Needs further splitting.** Same. |
-| w1/src/exec.rs | 452 | **Needs further splitting.** Same. |
-| w2/src/opcode.rs | 404 | Declarative constants. Acceptable. |
-| w1/src/opcode.rs | 401 | Same. Acceptable. |
-| w3/src/opcode.rs | 400 | Same. Acceptable. |
-| w1/src/instruction.rs | 391 | Declarative. Acceptable. |
-| w3/src/exec_control.rs | 307 | Control flow dispatch. Borderline. |
-| w2/src/exec_control.rs | 295 | Same. Borderline. |
-| w2/src/vm_link.rs | 285 | Over target. Could split import resolution helpers. |
-| w1/src/wat_parse_fields.rs | 280 | WAT field parsing. Borderline. |
-| w1/src/vm_link.rs | 280 | Over target. Same as w2. |
-| w1/src/exec_control.rs | 279 | Borderline. |
-| w3/src/wat_parse_fields.rs | 258 | Borderline. |
-| w2/src/wat_lex_helpers.rs | 246 | WAT lexer helpers. Borderline. |
-| w1/src/wat_parse_instr.rs | 246 | WAT instruction parser. Borderline. |
-| w2/src/exec_i32.rs | 244 | i32 ops. Borderline. |
-| w1/src/wat_lex_impl.rs | 241 | WAT lexer impl. Borderline. |
-| w3/src/exec_i32.rs | 216 | Borderline. |
-| w3/src/wat_parse_instr.rs | 211 | Borderline. |
-| w3/src/exec_mem.rs | 209 | Borderline. |
-| w3/src/exec_i64.rs | 203 | Borderline. |
+### Must refactor (>400 lines, not declarative)
+| File | Lines | Action |
+|------|-------|--------|
+| w1/src/exec.rs | 452 | Extract `call_function()` + stack helpers → `exec_call.rs` |
+| w2/src/exec.rs | 494 | Same |
+| w3/src/exec.rs | 494 | Same |
+
+### Acceptable (declarative enums/tables)
+| File | Lines | Reason |
+|------|-------|--------|
+| w3/src/instruction.rs | 522 | Instruction enum + parse — inherently large |
+| w2/src/instruction.rs | 511 | Same |
+| w1/src/instruction.rs | 391 | Same |
+| w1/src/opcode.rs | 401 | Opcode constants |
+| w2/src/opcode.rs | 404 | Same |
+| w3/src/opcode.rs | 400 | Same |
+
+### Borderline (200–310 lines, monitor)
+| File | Lines |
+|------|-------|
+| w3/src/exec_control.rs | 307 |
+| w2/src/exec_control.rs | 295 |
+| w2/src/vm_link.rs | 285 |
+| w1/src/wat_parse_fields.rs | 280 |
+| w1/src/vm_link.rs | 280 |
+| w1/src/exec_control.rs | 279 |
+| w3/src/wat_parse_fields.rs | 258 |
+| w2/src/wat_lex_helpers.rs | 246 |
+| w1/src/wat_parse_instr.rs | 246 |
+| w2/src/exec_i32.rs | 244 |
+| w1/src/wat_lex_impl.rs | 241 |
+| w3/src/exec_i32.rs | 216 |
+| w3/src/wat_parse_instr.rs | 211 |
+| w3/src/exec_mem.rs | 209 |
+| w3/src/exec_i64.rs | 203 |
 
 ## Next Steps Priority
 
-1. **Expand WAT end-to-end differential tests** (iter 41) — The pipeline works but only 10 basic test cases exercise it. Add ~10–12 new WAT exec tests covering: br_table, call_indirect (with table+elem), select/drop/unreachable, memory.grow/memory.size, f32 ops, conversion ops, data segments initializing memory, nested control flow edge cases, and trap paths (div-by-zero, OOB store). This maximizes confidence in the pipeline with zero library-code changes.
-2. **Further exec.rs splitting** — exec.rs is still 452–494 lines; extract `call_function()` + stack helpers into `exec_call_impl.rs` or similar. vm_link.rs (280–285 in w1/w2) could split import resolution logic.
-3. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences. The only remaining un-started MVP spec area.
+1. **WAT call_indirect end-to-end tests** (iter 42) — Add ~8 tests exercising `(table 1 anyfunc)`, `(elem 0 (offset i32.const 0) 0 1)`, and `call_indirect` through the full WAT→exec pipeline. Include: basic indirect call, type mismatch trap, out-of-bounds table index, uninitialized element, and a function pointer dispatch table pattern. This is the single highest-value test gap.
+2. **WAT trap-path + recursive call tests** — Expand WAT exec coverage with div-by-zero trap, OOB memory trap, trunc-of-NaN trap, and a recursive fibonacci to stress the call stack through the WAT pipeline.
+3. **Refactor exec.rs** — Still 452–494 lines in all 3 crates. Extract `call_function()` + stack helpers into `exec_call.rs`.
+4. **Validation / type checking pass** — Single-pass pre-execution type checking. The only remaining un-started MVP spec area.
 

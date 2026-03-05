@@ -104,3 +104,5 @@ mod test_wat_parse_module;
 mod test_wat_exec;
 #[cfg(test)]
 mod test_wat_exec_ext;
+#[cfg(test)]
+mod test_wat_call_indirect;
