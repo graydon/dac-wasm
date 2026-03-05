@@ -40,3 +40,5 @@ pub mod exec_f32;
 pub mod exec_f64;
 pub mod exec_conv;
 pub mod exec_mem;
+pub mod wat_lex_helpers;
+pub mod wat_lexer;
