@@ -92,3 +92,5 @@ mod test_fuzz_int;
 mod test_fuzz_float;
 #[cfg(test)]
 mod test_fuzz_memory;
+#[cfg(test)]
+mod test_wat_lexer;

@@ -54,7 +54,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, DecodeError> {
             b'$' => {
                 c.advance(); // skip '$'
                 let name = read_idchars(&mut c);
-                tokens.push(Token::Id(name));
+                tokens.push(Token::Id(format!("${}", name)));
             }
             b if b.is_ascii_digit()
                 || ((b == b'+' || b == b'-')
@@ -65,7 +65,11 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, DecodeError> {
             }
             b if b.is_ascii_lowercase() => {
                 let kw = read_idchars(&mut c);
-                tokens.push(Token::Keyword(kw));
+                if kw == "inf" || kw == "nan" || kw.starts_with("nan:0x") {
+                    tokens.push(classify_number(&kw));
+                } else {
+                    tokens.push(Token::Keyword(kw));
+                }
             }
             _ => {
                 // Reserved — consume idchars if any, else single byte

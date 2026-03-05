@@ -142,6 +142,9 @@ impl<'a> Lexer<'a> {
         }
         // lowercase letter → keyword
         if first.is_ascii_lowercase() {
+            if tok_str == "inf" || tok_str == "nan" || tok_str.starts_with("nan:0x") {
+                return classify_number(&tok_str);
+            }
             return Ok(Token::Keyword(tok_str));
         }
         Ok(Token::Reserved(tok_str))
