@@ -40,7 +40,7 @@ pub fn instantiate(
         match &entry.kind {
             ImportKind::Function(_) => {
                 if import_idx >= imports.len() {
-                    return Err(Trap::Other("not enough import values provided".into()));
+                    return Err(Trap::Other("not enough import values for function imports".into()));
                 }
                 instance.add_func_addr(imports[import_idx]);
                 import_idx += 1;
