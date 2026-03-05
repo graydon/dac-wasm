@@ -90,3 +90,5 @@ mod test_multi_module;
 mod test_fuzz_int;
 #[cfg(test)]
 mod test_fuzz_float;
+#[cfg(test)]
+mod test_fuzz_memory;
