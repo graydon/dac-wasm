@@ -88,3 +88,5 @@ mod test_host_func;
 mod test_multi_module;
 #[cfg(test)]
 mod test_fuzz_int;
+#[cfg(test)]
+mod test_fuzz_float;

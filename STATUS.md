@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 709147a on dev branch)
+## Current State (as of commit 1b20110 on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 403 differential tests pass across 31 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, full import resolution (function, memory, table, global), host function callback support, and multi-module linking are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`. Host functions are invoked via `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callbacks registered on the `Vm`. The `Vm::add_module()` API provides ergonomic multi-module linking by automatically resolving imports from previously-registered modules' exports.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 408 differential tests pass across 32 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, full import resolution (function, memory, table, global), host function callback support, and multi-module linking are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`. Host functions are invoked via `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callbacks registered on the `Vm`. The `Vm::add_module()` API provides ergonomic multi-module linking by automatically resolving imports from previously-registered modules' exports. Randomized fuzz tests now exercise i32/i64 arithmetic with random inputs, catching edge cases like div-by-zero, MIN/-1 overflow, and shift masking across all three implementations.
 
 ### Completed Iterations
 
@@ -45,6 +45,7 @@
 | 29 | Memory/table/global import resolution in `instantiate()`: accepts pre-resolved store addresses for all import kinds (memory, table, global) alongside existing function imports. 5 new tests covering imported memory read/write, imported table call_indirect, imported global get/set, and mixed multi-kind imports. | `instantiate.rs` | 395 |
 | 30 | Host function call support: `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callback type; `Vm::register_host_func()` stores callbacks; `FuncInstance::Host` gained `host_index: u32` + `module_idx: u32` fields; `call_function()` dispatches Host variant by invoking the registered callback with args from the value stack. 4 new tests (host_func_basic, host_func_with_args, host_func_traps, host_func_called_from_wasm). | `exec.rs`, `func_instance.rs` | 399 |
 | 31 | Multi-module linking API: `Vm::add_module()` instantiates a named module and automatically resolves imports from previously-registered modules' exports (function + memory). 4 new tests (test_two_module_function_link, test_cross_module_memory, test_missing_export_error, test_three_module_chain). | `exec.rs` | 403 |
+| 32 | Randomized differential fuzz tests for i32/i64 ops: random inputs for div/rem (zero divisor, MIN/-1 overflow), shift (mask edge values), rotl/rotr, clz/ctz/popcnt across w1/w2/w3. 5 new tests. | `test_fuzz_int.rs` | 408 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -173,13 +174,12 @@ Each crate has 38 source files in `src/`:
 | w2/src/exec_i32.rs | 244 | Borderline. Fine for now. |
 | w3/src/exec_i32.rs | 216 | Fine. |
 
-**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Iterations 30–31 (host functions + multi-module linking) grew exec.rs to 606–769 lines. Control flow dispatch is now in exec_control.rs (279–307 lines). w2/src/exec.rs is now at 769 lines; further extraction (e.g., host dispatch or module-linking logic) is warranted. Total source: 14,221 lines across all three crates.
+**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Iterations 30–31 (host functions + multi-module linking) grew exec.rs to 606–769 lines. Control flow dispatch is now in exec_control.rs (279–307 lines). w2/src/exec.rs is now at 769 lines; further extraction (e.g., host dispatch or module-linking logic) is warranted. Total source: 14,221 lines across all three crates (unchanged in iter 32 — tests only).
 
 ## Next Steps Priority
 
-1. **Randomized differential tests for i32/i64 ops** — fuzz-style tests generating random inputs for div/rem (zero divisor, MIN/-1 overflow), shift (mask edge values), rotl/rotr, clz/ctz/popcnt across w1/w2/w3
-2. **Float edge-case / NaN canonicalization tests** — NaN propagation through arithmetic chains, signaling vs quiet NaN, min/max with NaN, ±0 distinctions
-3. **Memory growth edge cases** — grow to max pages, grow failure (returns -1), boundary access at exact page edge, multi-page grow sequences
-4. **Control flow edge cases** — deeply nested blocks (>10 levels), BrTable with many targets, Br targeting outer labels from nested loops, if/else with complex block types
-5. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
+1. **Float edge-case / NaN canonicalization tests** — NaN propagation through arithmetic chains, signaling vs quiet NaN, min/max with NaN, ±0 distinctions, negative zero semantics for f32/f64 arithmetic
+2. **Memory growth edge cases** — grow to max pages, grow failure (returns -1), boundary access at exact page edge, multi-page grow sequences
+3. **Control flow depth tests** — deeply nested blocks (>10 levels), BrTable with many targets, Br targeting outer labels from nested loops, if/else with complex block types
+4. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
 
