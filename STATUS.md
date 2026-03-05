@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 49)
+## Current State (as of iteration 58)
 
-**569 differential tests pass across 49 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), exec.rs refactor (iter 46), comprehensive stress tests (iter 47), WAT label names for br/br_if/br_table (iter 48), and WAT inline export abbreviations (iter 49). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: file splitting, optional validation, and minor cleanup.
+**620 differential tests pass across 58 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete. The interpreter is functionally complete for the WebAssembly MVP. Recent work (iters 50–58) focused on file splitting, WAT feature coverage (data/element segments, trunc boundaries, comments/hex, inline imports, inline exports, integration tests, named exports, cross-module linking). Remaining work: a second round of file splitting (14 non-declarative files still over 200 lines), optional validation, and minor cleanup.
 
 ## Project Structure
 
@@ -14,11 +14,11 @@
 
 | Crate | Files | Lines |
 |-------|-------|-------|
-| w1 | 47 | 5,865 |
-| w2 | 46 | 5,950 |
-| w3 | 48 | 6,001 |
-| tests | 54 | 10,452 |
-| **Total** | **195** | **28,268** |
+| w1 | 53 | 6,454 |
+| w2 | 53 | 6,707 |
+| w3 | 58 | 6,684 |
+| tests | 67 | 12,397 |
+| **Total** | **231** | **32,242** |
 
 ### Completed Iterations
 
@@ -73,10 +73,19 @@
 | 47 | WAT stress tests + start-function e2e | 553 |
 | 48 | WAT label names for br/br_if/br_table | 561 |
 | 49 | WAT inline export abbreviations | 569 |
+| 50 | File splitting refactor — first pass, non-declarative files under ~200 lines | 569 |
+| 51 | Trunc float→int boundary tests | 577 |
+| 52 | WAT data segment e2e tests + fix w2 parse_init_expr | 583 |
+| 53 | WAT element segment e2e tests | 589 |
+| 54 | WAT comments and hex literal round-trip tests | 597 |
+| 55 | WAT inline import abbreviations in all 3 crates + tests | 605 |
+| 56 | WAT integration tests — bubblesort, strlen, accumulator, memcpy | 609 |
+| 57 | Named export/start tests + fix w3 export/start resolution | 615 |
+| 58 | WAT cross-module linking tests | 620 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 46–48 source files in `src/`:
+Each crate has 53–58 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -86,10 +95,11 @@ Each crate has 46–48 source files in `src/`:
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
-- **Execution engine**: `exec.rs`, `exec_control.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`, `exec_conv.rs`, `exec_mem.rs`
+- **Execution engine**: `exec.rs`, `exec_call.rs`, `exec_control.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`, `exec_conv.rs`, `exec_mem.rs`, plus crate-specific extras (`exec_dispatch.rs`, `exec_branch.rs`, `exec_global.rs`, `exec_local.rs`, `exec_misc.rs`, `exec_numeric.rs`)
 - **VM linking/dispatch**: `vm_link.rs` (all crates), `vm_dispatch.rs` (w3 only)
 - **WAT lexer**: `wat_lexer.rs` + helpers (w1: `wat_lex_impl.rs`, w2: `wat_lex_helpers.rs`, w3: `wat_lex_num.rs` + `wat_lex_str.rs`)
-- **WAT parser**: `wat_parse_types.rs`, `wat_parse_instr.rs`, `wat_parse_instr_num.rs`, `wat_parse_module.rs`, `wat_parse_fields.rs`
+- **WAT parser**: `wat_parse_types.rs`, `wat_parse_instr.rs`, `wat_parse_instr_num.rs`, `wat_parse_instr_aux.rs`, `wat_parse_module.rs`, `wat_parse_fields.rs`, `wat_parse_fields_aux.rs`, `wat_parse_fold.rs`
+- **WAT names**: `wat_names.rs`
 - **Import values** (w1 only): `import_value.rs`
 - **Entry point**: `lib.rs`
 
@@ -109,7 +119,7 @@ Each crate has 46–48 source files in `src/`:
 - [x] Function/memory/table/global import resolution
 - [x] Host function calls, multi-module linking
 
-### WAT Text Format
+### WAT Text Format (COMPLETE)
 - [x] Lexer, type parser, instruction parser, module parser
 - [x] WAT→execution bridge (parsed_instructions flow)
 - [x] call_indirect end-to-end tested (iter 42)
@@ -120,7 +130,14 @@ Each crate has 46–48 source files in `src/`:
 - [x] **Named identifiers** (`$name` → numeric indices) — iter 45
 - [x] **Label names** (`br $label`, `br_if $label`, `br_table $label`) — iter 48
 - [x] **Inline exports** (`(func (export "name") ...)` for func/memory/table/global) — iter 49
+- [x] **Inline imports** (`(func (import "mod" "name") ...)`) — iter 55
 - [x] **Start function WAT execution test** — iter 47
+- [x] **Data segments** via WAT — iter 52
+- [x] **Element segments** via WAT — iter 53
+- [x] **Comments and hex literals** — iter 54
+- [x] **Integration tests** (bubblesort, strlen, accumulator, memcpy) — iter 56
+- [x] **Named exports + start resolution** — iter 57
+- [x] **Cross-module linking** via WAT — iter 58
 
 ### Multi-value Returns
 - Not an MVP-1.0 requirement (post-MVP extension); runtime already handles N-ary results via `Vec<Value>` / `return_arity`, so structural support exists if needed later.
@@ -132,23 +149,17 @@ Each crate has 46–48 source files in `src/`:
 
 | Gap | Impact | Effort | Notes |
 |-----|--------|--------|-------|
-| File splitting (6+ files over 300 lines) | **High** — PLAN.md requires ~200 lines per module | Medium | Refactor only, no new logic |
+| File splitting (14 non-declarative files >200 lines) | **High** — PLAN.md requires ~200 lines per module | Medium | Refactor only, no new logic |
 | Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
 | WAT multi-result blocks | **Low** — post-MVP extension | Medium | Runtime already supports N-ary results |
 
-## Files Over Target
+## Files Over Target (as of iteration 58)
 
 ### Must refactor (>300 lines, not declarative)
 | File | Lines | Action |
 |------|-------|--------|
-| w2/src/exec.rs | 395 | Split — extract dispatch helpers |
-| w3/src/exec.rs | 377 | Split — extract dispatch helpers |
-| w1/src/wat_parse_fields.rs | 355 | Split — extract inline-export/field helpers |
-| w3/src/wat_parse_instr.rs | 327 | Split — extract instruction groups |
-| w1/src/exec.rs | 320 | Split — extract dispatch helpers |
-| w3/src/wat_parse_fields.rs | 316 | Split — extract field helpers |
-| w1/src/wat_parse_instr.rs | 310 | Split — extract instruction groups |
-| w3/src/exec_control.rs | 307 | Split — extract branch helpers |
+| w1/src/wat_parse_module.rs | 354 | Split — extract module-field helpers |
+| w2/src/wat_parse_fields.rs | 306 | Split — extract field parsing helpers |
 
 ### Acceptable (declarative enums/tables)
 | File | Lines | Reason |
@@ -158,16 +169,27 @@ Each crate has 46–48 source files in `src/`:
 | w2/src/opcode.rs | 404 | Opcode constant table |
 | w1/src/opcode.rs | 401 | Same |
 | w3/src/opcode.rs | 400 | Same |
+| w1/src/instruction.rs | 391 | Same |
 
-### Borderline (>250 lines, monitor)
+### Over 200 lines (non-declarative, need splitting)
 | File | Lines |
 |------|-------|
+| w1/src/wat_parse_module.rs | 354 |
+| w2/src/wat_parse_fields.rs | 306 |
 | w2/src/exec_control.rs | 295 |
 | w2/src/vm_link.rs | 285 |
 | w1/src/vm_link.rs | 280 |
 | w1/src/exec_control.rs | 279 |
+| w3/src/wat_parse_module.rs | 270 |
+| w2/src/wat_lex_helpers.rs | 246 |
+| w2/src/wat_parse_instr.rs | 245 |
+| w2/src/exec_i32.rs | 244 |
+| w1/src/wat_lex_impl.rs | 241 |
+| w3/src/exec_i32.rs | 216 |
+| w3/src/exec_mem.rs | 209 |
+| w3/src/exec_i64.rs | 203 |
 
-## Next Task: iter 50 — File splitting refactor
+## Next Task: iter 59 — Second file-splitting pass
 
-Split all non-declarative files over 300 lines to bring them under 200 lines per module.
+Split all 14 non-declarative files over 200 lines to bring them under the 200-line target.
 
