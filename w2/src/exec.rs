@@ -154,6 +154,9 @@ impl Vm {
                     end_map,
                     else_map,
                 };
+                if self.frames.len() >= 1024 {
+                    return Err(Trap::CallStackExhausted);
+                }
                 self.frames.push(frame);
 
                 self.execute_frame()?;
@@ -732,6 +735,9 @@ impl Vm {
                     end_map,
                     else_map,
                 };
+                if self.frames.len() >= 1024 {
+                    return Err(Trap::CallStackExhausted);
+                }
                 self.frames.push(frame);
                 self.execute_frame()
             }
@@ -739,5 +745,20 @@ impl Vm {
                 Err(Trap::Other(format!("host function '{}' not implemented", name)))
             }
         }
+    }
+
+    /// Execute the module's start function, if one is defined.
+    pub fn run_start(&mut self, module_idx: usize) -> Result<(), Trap> {
+        let start_func = self.modules
+            .get(module_idx)
+            .ok_or_else(|| Trap::Other(format!("invalid module index {}", module_idx)))?
+            .start_func;
+        if let Some(func_idx) = start_func {
+            let func_addr = self.modules[module_idx]
+                .func_addr(func_idx)
+                .ok_or_else(|| Trap::Other(format!("invalid start function index {}", func_idx)))?;
+            self.invoke(func_addr, vec![])?;
+        }
+        Ok(())
     }
 }

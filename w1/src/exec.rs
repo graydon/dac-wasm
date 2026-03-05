@@ -648,6 +648,9 @@ impl Vm {
 
     /// Call a function by its store-level address.
     fn call_function(&mut self, func_addr: u32) -> Result<(), Trap> {
+        if self.frames.len() >= 1024 {
+            return Err(Trap::CallStackExhausted);
+        }
         let func = self
             .store
             .func(func_addr)
@@ -701,5 +704,18 @@ impl Vm {
                 Err(Trap::Other(format!("host function '{}' not implemented", name)))
             }
         }
+    }
+
+    /// Execute the start function of a module, if one is defined.
+    pub fn run_start(&mut self, module_idx: usize) -> Result<(), Trap> {
+        let start_func = self
+            .modules
+            .get(module_idx)
+            .ok_or_else(|| Trap::Other("invalid module index".into()))?
+            .start_func;
+        if let Some(func_addr) = start_func {
+            self.invoke(func_addr, vec![])?;
+        }
+        Ok(())
     }
 }

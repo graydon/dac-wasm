@@ -143,6 +143,10 @@ impl Vm {
                     locals.push(Value::default_for(*vt));
                 }
 
+                if self.frames.len() >= 1024 {
+                    return Err(Trap::CallStackExhausted);
+                }
+
                 let branch_targets = compute_branch_targets(&code);
                 let frame = Frame {
                     locals,
@@ -739,6 +743,19 @@ impl Vm {
         }
 
         self.frames[frame_idx].pc = label.continuation;
+        Ok(())
+    }
+
+    /// Execute the start function of the given module, if one is defined.
+    pub fn run_start(&mut self, module_idx: usize) -> Result<(), Trap> {
+        let start_func = self
+            .modules
+            .get(module_idx)
+            .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
+            .start_func;
+        if let Some(func_addr) = start_func {
+            self.invoke(func_addr, vec![])?;
+        }
         Ok(())
     }
 }
