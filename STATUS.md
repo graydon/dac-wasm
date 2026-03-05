@@ -6,19 +6,19 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of iteration 39)
+## Current State (as of iteration 40)
 
-**All binary decoding, runtime data structures, module instantiation, execution of ALL ~172 MVP instruction variants, and the WAT text format pipeline (lexer → type parser → instruction parser → module parser) are complete.** 493 differential tests pass across 39 iterations. Each crate (w1/w2/w3) has 46–48 source files. Iter 39 extracted `vm_link.rs` in all three crates (and `vm_dispatch.rs` in w3), reducing `exec.rs` from 700+ lines to ~450–494. However, **WAT-parsed modules cannot yet be executed** — function bodies store `code: Vec::new()` (empty bytecode) because the WAT instruction parser (`wat_parse_instr.rs`) is not connected to the module parser (`wat_parse_fields.rs`). The binary path works: `instantiate()` calls `parse_instructions(&body.code)` to decode bytecode into `Vec<Instruction>`, but WAT-sourced `FunctionBody` entries have 0 bytes, producing functions with no instructions.
+**All binary decoding, runtime data structures, module instantiation, execution of ALL ~172 MVP instruction variants, and the full WAT text format pipeline (lexer → type parser → instruction parser → module parser → execution) are complete and working end-to-end.** 503 differential tests pass across 40 iterations. Each crate (w1/w2/w3) has 46–48 source files. The WAT→execution bridge was wired in iter 40: WAT-parsed modules now produce `FunctionBody` entries with populated instructions (via `parsed_instructions` field), and `instantiate()` uses them when present, falling back to binary `parse_instructions()` for `.wasm`-sourced bodies.
 
 ### Crate Sizes
 
 | Crate | Files | Lines |
 |-------|-------|-------|
-| w1 | 47 | 5,844 |
-| w2 | 46 | 5,937 |
-| w3 | 48 | 5,982 |
-| tests | 51 | 9,917 |
-| **Total** | **192** | **27,680** |
+| w1 | 47 | 5,851 |
+| w2 | 46 | 5,943 |
+| w3 | 48 | 5,990 |
+| tests | 52 | 10,098 |
+| **Total** | **193** | **27,882** |
 
 ### Completed Iterations
 
@@ -63,6 +63,7 @@
 | 37 | WAT instruction parser: `parse_instruction()`/`parse_instructions()` + keyword-to-instruction mapping. Each crate splits numeric literal helpers into `wat_parse_instr_num.rs`. 18 new tests. | `wat_parse_instr.rs`, `wat_parse_instr_num.rs` | 469 |
 | 38 | WAT module parser: `parse_module()` parses full `(module ...)` WAT text into `Module` struct, with field parsing in `wat_parse_fields.rs`. 24 new tests. | `wat_parse_module.rs`, `wat_parse_fields.rs` | 493 |
 | 39 | Refactored `exec.rs` in all 3 crates: extracted `vm_link.rs` (add_module, host-func registration, import resolution) in w1/w2/w3; w3 also extracted `vm_dispatch.rs`. Pure structural refactor. | `vm_link.rs`, `vm_dispatch.rs` | 493 |
+| 40 | WAT→execution bridge: wired `wat_parse_instr::parse_instructions()` into `parse_func_field()`; added `parsed_instructions: Option<Vec<Instruction>>` to `FunctionBody`; `instantiate()` prefers parsed instructions over binary decode. 10 new end-to-end WAT exec tests (`test_wat_exec.rs`). | `wat_parse_fields.rs`, `decode_code.rs`, `instantiate.rs`, `test_wat_exec.rs` | 503 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -88,7 +89,7 @@ Each crate has 46–48 source files in `src/`:
 - `Value`: I32(i32), I64(i64), F32(f32), F64(f64) — with `value_type()`, `default_for()`
 - `BlockType`: `Empty` | `Value(ValueType)` — has `fn arity(&self) -> usize` (0 or 1)
 - `Module`: types, imports, functions, tables, memories, globals, exports, start, elements, code, data
-- `FunctionBody`: locals (vec of LocalEntry {count, value_type}), code: Vec<u8>
+- `FunctionBody`: locals (vec of LocalEntry {count, value_type}), code: Vec<u8>, parsed_instructions: Option<Vec<Instruction>>
 - `Instruction`: ~172 variants covering all MVP opcodes; `MemArg { align: u32, offset: u32 }` for load/store immediates; `CallIndirect(u32)` takes type_idx only (reserved byte consumed during decode)
 - `InitExpr`: I32Const, I64Const, F32Const, F64Const, GlobalGet
 - `Trap`: Unreachable, IntegerOverflow, IntegerDivideByZero, InvalidConversionToInteger, UndefinedElement, UninitializedElement, IndirectCallTypeMismatch, MemoryAccessOutOfBounds, UndefinedMemory, CallStackExhausted, Other(String)
@@ -154,25 +155,34 @@ Each crate has 46–48 source files in `src/`:
 - [x] **Host function calls**: `HostFunc` callback type. Added in iter 30.
 - [x] **Multi-module linking**: `Vm::add_module()`. Added in iter 31.
 
-### WAT Text Format (PARTIAL — parsing complete, execution bridge missing)
+### WAT Text Format (COMPLETE)
 - [x] **Lexer/tokenizer** (iter 35): `tokenize()` → `Vec<Token>`
 - [x] **Type parser** (iter 36): parse value types, function types, limits, memory/table/global types from token streams
 - [x] **Instruction parser** (iter 37): `parse_instruction()`/`parse_instructions()` + keyword mapping
 - [x] **Module parser** (iter 38): `parse_module()` parses full `(module ...)` WAT into `Module` struct
-- [ ] **WAT→execution bridge** (iter 40): connect `wat_parse_instr::parse_instructions()` to `parse_func_field()` so WAT function bodies contain actual instructions, not empty bytecode
+- [x] **WAT→execution bridge** (iter 40): `parse_func_field()` calls `wat_parse_instr::parse_instructions()` to populate `FunctionBody.parsed_instructions`; `instantiate()` uses them when present. 10 end-to-end tests confirm the pipeline works.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
 
-## WAT Execution Gap — Details
+## WAT End-to-End Test Coverage Analysis
 
-The WAT pipeline has all four stages (lex → types → instructions → module) but they are not fully connected:
+The 10 tests in `test_wat_exec.rs` cover a basic cross-section but leave many features untested via the WAT path:
 
-- `parse_func_field()` in all 3 crates parses `(param ...)` / `(result ...)` / `(local ...)` declarations but **skips over the instruction body**, storing `FunctionBody { locals, code: Vec::new() }`.
-- `instantiate()` calls `instruction::parse_instructions(&body.code)` (the **binary** decoder) on each `FunctionBody.code`, which produces an empty `Vec<Instruction>` for WAT-sourced bodies.
-- Meanwhile, `wat_parse_instr::parse_instructions()` (the **text** decoder) exists and can parse WAT instruction keywords into `Vec<Instruction>`, but is never called during module parsing.
+**Covered:** i32.const, i32.add, i64.mul, local.get/set, if/else with result, block/loop with br_if, direct call, global.get/set, i32.store/load, f64.mul/const
 
-**Fix**: In `parse_func_field()`, after parsing locals, call `wat_parse_instr::parse_instructions()` on the remaining tokens to get `Vec<Instruction>`. Then either (a) add a `parsed_instructions: Option<Vec<Instruction>>` field to `FunctionBody` and check it in `instantiate()`, or (b) encode the instructions back to bytecode. Option (a) is simpler.
+**NOT covered via WAT end-to-end:**
+- **Control flow edge cases**: br_table, nested blocks with multi-level br, if-without-else, deeply nested loops
+- **call_indirect** (table + elem segment + type-checked indirect call)
+- **select, drop, tee_local, unreachable** (basic stack ops)
+- **memory.size / memory.grow** (runtime memory management)
+- **f32 ops** (no f32 WAT tests at all)
+- **Conversion ops** (i32.trunc_f64_s, f64.convert_i32_s, i32.wrap_i64, etc.)
+- **Data segments** (WAT data section → memory initialization)
+- **Element segments** (WAT elem section → table initialization)
+- **Start function** via WAT
+- **Multiple exports** from a single WAT module
+- **Trap paths** via WAT (unreachable, div-by-zero, OOB memory, etc.)
 
 ## Comprehensive Gap Analysis
 
@@ -186,12 +196,13 @@ The WAT pipeline has all four stages (lex → types → instructions → module)
 5. ~~**Host function calls**~~ — FIXED in iter 30.
 6. **Validation / type checking** — no pre-execution validation pass.
 7. ~~**Multi-module linking**~~ — FIXED in iter 31.
-8. **WAT→execution bridge** — WAT-parsed modules produce empty function bodies; instructions are parsed but discarded.
+8. ~~**WAT→execution bridge**~~ — FIXED in iter 40.
 
 ### Test Coverage Gaps
-9. **Edge-case coverage for control flow** — nested block/loop/if combinations, multi-value BrTable with many targets, deeply nested Br targeting outer labels could use more tests.
-10. **Edge-case coverage for conversions** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...).
-11. **WAT round-trip tests** — parse WAT → Module → instantiate → invoke → compare results across all 3 crates. Blocked by gap #8.
+9. **WAT end-to-end breadth** — Only 10 of the many MVP features are tested through WAT→exec. See the detailed list above. This is the #1 gap: the pipeline works but is lightly validated.
+10. **Edge-case coverage for control flow** — nested block/loop/if combinations, multi-value BrTable with many targets, deeply nested Br targeting outer labels could use more tests (both binary and WAT paths).
+11. **Edge-case coverage for conversions** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...).
+12. **Trap-path WAT tests** — no WAT tests that intentionally trigger traps (unreachable, div-by-zero, OOB memory access, call_indirect type mismatch).
 
 ## Large File Analysis (source files over 200 lines)
 
@@ -208,11 +219,11 @@ The WAT pipeline has all four stages (lex → types → instructions → module)
 | w1/src/instruction.rs | 391 | Declarative. Acceptable. |
 | w3/src/exec_control.rs | 307 | Control flow dispatch. Borderline. |
 | w2/src/exec_control.rs | 295 | Same. Borderline. |
-| w2/src/vm_link.rs | 285 | **Newly extracted in iter 39, already over target.** |
-| w1/src/vm_link.rs | 280 | **Same.** |
+| w2/src/vm_link.rs | 285 | Over target. Could split import resolution helpers. |
+| w1/src/wat_parse_fields.rs | 280 | WAT field parsing. Borderline. |
+| w1/src/vm_link.rs | 280 | Over target. Same as w2. |
 | w1/src/exec_control.rs | 279 | Borderline. |
-| w1/src/wat_parse_fields.rs | 278 | WAT field parsing. Borderline. |
-| w3/src/wat_parse_fields.rs | 255 | Same. Borderline. |
+| w3/src/wat_parse_fields.rs | 258 | Borderline. |
 | w2/src/wat_lex_helpers.rs | 246 | WAT lexer helpers. Borderline. |
 | w1/src/wat_parse_instr.rs | 246 | WAT instruction parser. Borderline. |
 | w2/src/exec_i32.rs | 244 | i32 ops. Borderline. |
@@ -224,8 +235,7 @@ The WAT pipeline has all four stages (lex → types → instructions → module)
 
 ## Next Steps Priority
 
-1. **WAT→execution bridge** (iter 40) — Add `parsed_instructions: Option<Vec<Instruction>>` to `FunctionBody`. In `parse_func_field()`, call `wat_parse_instr::parse_instructions()` on the remaining instruction tokens within the func body. In `instantiate()`, use `parsed_instructions` when present, falling back to binary `parse_instructions()` on `code` bytes. This is the single most impactful change: it makes the entire WAT pipeline actually executable.
-2. **WAT round-trip execution tests** (iter 40 or 41) — parse WAT source → Module → instantiate → invoke → compare results across all 3 crates. Validates the full pipeline end-to-end. Depends on step 1.
-3. **Further exec.rs/vm_link.rs splitting** — exec.rs is still 452–494 lines; vm_link.rs is 280–285 in w1/w2. Extract `call_function()` or `execute_frame()` dispatch into dedicated files.
-4. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences.
+1. **Expand WAT end-to-end differential tests** (iter 41) — The pipeline works but only 10 basic test cases exercise it. Add ~10–12 new WAT exec tests covering: br_table, call_indirect (with table+elem), select/drop/unreachable, memory.grow/memory.size, f32 ops, conversion ops, data segments initializing memory, nested control flow edge cases, and trap paths (div-by-zero, OOB store). This maximizes confidence in the pipeline with zero library-code changes.
+2. **Further exec.rs splitting** — exec.rs is still 452–494 lines; extract `call_function()` + stack helpers into `exec_call_impl.rs` or similar. vm_link.rs (280–285 in w1/w2) could split import resolution logic.
+3. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences. The only remaining un-started MVP spec area.
 

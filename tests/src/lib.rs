@@ -102,3 +102,5 @@ mod test_wat_parse_instr;
 mod test_wat_parse_module;
 #[cfg(test)]
 mod test_wat_exec;
+#[cfg(test)]
+mod test_wat_exec_ext;
