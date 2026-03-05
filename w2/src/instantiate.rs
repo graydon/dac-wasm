@@ -25,7 +25,7 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 
 /// Instantiate a decoded Module, populating the Store with runtime instances
 /// and returning the resulting ModuleInstance.
-pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance, Trap> {
+pub fn instantiate(module: &Module, store: &mut Store, module_idx: u32) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
 
     // 1. Memories
@@ -55,10 +55,18 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         let type_idx = module.functions[i];
         let code = parse_instructions(&body.code)
             .map_err(|e| Trap::Other(format!("instruction decode error: {}", e)))?;
+        // Expand local declarations into a flat list of ValueTypes.
+        let mut local_types = Vec::new();
+        for entry in &body.locals {
+            for _ in 0..entry.count {
+                local_types.push(entry.value_type);
+            }
+        }
         let func = FuncInstance::Local {
             type_idx,
-            module_idx: i as u32,
+            module_idx,
             code,
+            locals: local_types,
         };
         let addr = store.add_func(func);
         instance.add_func_addr(addr);

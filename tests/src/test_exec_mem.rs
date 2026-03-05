@@ -12,7 +12,7 @@ macro_rules! run_vm_mem {
         use $cr::types::FuncType;
         let ft = FuncType { params: vec![], results: $results };
         let mut store = Store::new();
-        store.funcs.push(FuncInstance::Local { type_idx: 0, module_idx: 0, code: $code });
+        store.funcs.push(FuncInstance::Local { type_idx: 0, module_idx: 0, code: $code, locals: vec![] });
         let idx = store.add_memory(Memory::new(1, None));
         let mut mi = ModuleInstance::new(vec![ft]);
         mi.add_memory_addr(idx);

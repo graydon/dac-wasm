@@ -10,7 +10,7 @@ macro_rules! run_vm {
         use $crate_name::types::FuncType;
         let ft = FuncType { params: $params, results: $results };
         let mut store = Store::new();
-        store.funcs.push(FuncInstance::Local { type_idx: 0, module_idx: 0, code: $code });
+        store.funcs.push(FuncInstance::Local { type_idx: 0, module_idx: 0, code: $code, locals: vec![] });
         let mi = ModuleInstance::new(vec![ft]);
         let mut vm = Vm::new(store, vec![mi]);
         vm.invoke(0, $args)

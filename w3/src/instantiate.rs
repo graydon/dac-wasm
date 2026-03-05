@@ -68,10 +68,18 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         let type_idx = module.functions.get(i).copied().unwrap_or(0);
         let code = parse_instructions(&body.code)
             .map_err(|e| Trap::Other(format!("failed to parse function body {}: {:?}", i, e)))?;
+        // Flatten local declarations into a Vec<ValueType>
+        let mut locals = Vec::new();
+        for entry in &body.locals {
+            for _ in 0..entry.count {
+                locals.push(entry.value_type);
+            }
+        }
         let func = FuncInstance::Local {
             type_idx,
-            module_idx: i as u32,
+            module_idx: 0, // will be patched by caller if needed
             code,
+            locals,
         };
         let addr = store.add_func(func);
         instance.add_func_addr(addr);
@@ -92,15 +100,17 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         mem.write_bytes(offset, &seg.data)?;
     }
 
-    // 7. Element segments — set function indices in the correct table
+    // 7. Element segments — set function addresses in the correct table
     for seg in &module.elements {
         let offset_val = eval_init_expr(&seg.offset, &store.globals);
         let offset = value_to_i32(&offset_val)? as u32;
-        let tbl = store
-            .table_mut(seg.table_index)
-            .ok_or(Trap::UndefinedElement)?;
         for (j, &func_idx) in seg.func_indices.iter().enumerate() {
-            tbl.set(offset + j as u32, Some(func_idx))?;
+            let func_addr = instance.func_addr(func_idx)
+                .ok_or_else(|| Trap::Other("element segment references undefined function".into()))?;
+            let tbl = store
+                .table_mut(seg.table_index)
+                .ok_or(Trap::UndefinedElement)?;
+            tbl.set(offset + j as u32, Some(func_addr))?;
         }
     }
 

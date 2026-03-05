@@ -12,16 +12,19 @@ fn func_instance_local_type_index() {
         type_idx: 7,
         module_idx: 0,
         code: vec![w1::instruction::Instruction::Nop],
+        locals: vec![],
     };
     let f2 = w2::func_instance::FuncInstance::Local {
         type_idx: 7,
         module_idx: 0,
         code: vec![w2::instruction::Instruction::Nop],
+        locals: vec![],
     };
     let f3 = w3::func_instance::FuncInstance::Local {
         type_idx: 7,
         module_idx: 0,
         code: vec![w3::instruction::Instruction::Nop],
+        locals: vec![],
     };
     compare_three!("Local type_index", f1.type_index(), f2.type_index(), f3.type_index());
     assert_eq!(f1.type_index(), 7);
@@ -51,16 +54,19 @@ fn func_instance_debug_local() {
         type_idx: 0,
         module_idx: 1,
         code: vec![],
+        locals: vec![],
     };
     let f2 = w2::func_instance::FuncInstance::Local {
         type_idx: 0,
         module_idx: 1,
         code: vec![],
+        locals: vec![],
     };
     let f3 = w3::func_instance::FuncInstance::Local {
         type_idx: 0,
         module_idx: 1,
         code: vec![],
+        locals: vec![],
     };
     compare_three!("Local debug", f1, f2, f3);
 }

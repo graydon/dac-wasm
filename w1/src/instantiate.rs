@@ -24,7 +24,7 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 }
 
 /// Instantiate a decoded module, populating the store and returning a ModuleInstance.
-pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance, Trap> {
+pub fn instantiate(module: &Module, store: &mut Store, module_idx: u32) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
 
     // 1. Memories
@@ -54,10 +54,16 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         let type_idx = module.functions[i];
         let code = parse_instructions(&body.code)
             .map_err(|e| Trap::Other(format!("instruction decode error: {:?}", e)))?;
+        let locals: Vec<(u32, crate::types::ValueType)> = body
+            .locals
+            .iter()
+            .map(|le| (le.count, le.value_type))
+            .collect();
         let func = FuncInstance::Local {
             type_idx,
-            module_idx: i as u32,
+            module_idx,
             code,
+            locals,
         };
         let addr = store.add_func(func);
         instance.add_func_addr(addr);
@@ -98,7 +104,8 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
             .table_mut(tbl_addr)
             .ok_or(Trap::UndefinedElement)?;
         for (j, &func_idx) in seg.func_indices.iter().enumerate() {
-            tbl.set(offset_val + j as u32, Some(func_idx))?;
+            let addr = instance.func_addr(func_idx).ok_or(Trap::UndefinedElement)?;
+            tbl.set(offset_val + j as u32, Some(addr))?;
         }
     }
 

@@ -106,6 +106,7 @@ impl Vm {
                 type_idx,
                 module_idx,
                 code,
+                locals: local_decls,
             } => {
                 let module = self
                     .modules
@@ -120,10 +121,11 @@ impl Vm {
 
                 // Build locals: args first, then zero-initialized locals from the body.
                 let mut locals = args;
-                // The remaining locals beyond parameters are already encoded as
-                // default values by the caller or are added during instantiation.
-                // For now, if the code expects more locals they would have been
-                // expanded at decode time. We leave locals as-is (just args).
+                for &(count, vt) in &local_decls {
+                    for _ in 0..count {
+                        locals.push(Value::default_for(vt));
+                    }
+                }
 
                 let frame = Frame {
                     locals,
@@ -273,6 +275,95 @@ impl Vm {
                         self.stack.truncate(sh);
                     }
                     self.frames.last_mut().unwrap().pc = cont;
+                }
+
+                Instruction::BrTable { targets, default } => {
+                    let idx_val = self
+                        .stack
+                        .pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on br_table".into()))?;
+                    let idx = match idx_val {
+                        Value::I32(v) => v as u32,
+                        _ => return Err(Trap::Other("br_table index must be i32".into())),
+                    };
+                    let depth = if (idx as usize) < targets.len() {
+                        targets[idx as usize]
+                    } else {
+                        default
+                    };
+                    self.exec_br(depth)?;
+                }
+
+                Instruction::Call(func_idx) => {
+                    let module_idx = self
+                        .frames
+                        .last()
+                        .ok_or_else(|| Trap::Other("no frame".into()))?
+                        .module_idx;
+                    let func_addr = self.modules[module_idx as usize]
+                        .func_addr(func_idx)
+                        .ok_or_else(|| Trap::Other("unknown function index".into()))?;
+                    self.call_function(func_addr)?;
+                }
+
+                Instruction::CallIndirect(type_idx) => {
+                    let table_entry = self
+                        .stack
+                        .pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on call_indirect".into()))?;
+                    let table_idx = match table_entry {
+                        Value::I32(v) => v as u32,
+                        _ => return Err(Trap::Other("call_indirect index must be i32".into())),
+                    };
+                    let (func_addr, expected_type) = {
+                        let module_idx = self
+                            .frames
+                            .last()
+                            .ok_or_else(|| Trap::Other("no frame".into()))?
+                            .module_idx;
+                        let module = &self.modules[module_idx as usize];
+                        let table_addr = module.table_addr(0).ok_or(Trap::UndefinedElement)?;
+                        let et = module
+                            .types
+                            .get(type_idx as usize)
+                            .ok_or_else(|| Trap::Other("invalid type index".into()))?
+                            .clone();
+                        let fa = self
+                            .store
+                            .table(table_addr)
+                            .ok_or(Trap::UndefinedElement)?
+                            .get(table_idx)?
+                            .ok_or(Trap::UninitializedElement)?;
+                        (fa, et)
+                    };
+                    // Type check
+                    let actual_type = {
+                        let func = self
+                            .store
+                            .func(func_addr)
+                            .ok_or_else(|| Trap::Other("unknown function address".into()))?;
+                        match func {
+                            FuncInstance::Local {
+                                type_idx: ft,
+                                module_idx: mi,
+                                ..
+                            } => self
+                                .modules
+                                .get(*mi as usize)
+                                .and_then(|m| m.types.get(*ft as usize))
+                                .ok_or_else(|| Trap::Other("invalid type index".into()))?
+                                .clone(),
+                            FuncInstance::Host { .. } => {
+                                return Err(Trap::Other(
+                                    "host call_indirect not supported".into(),
+                                ));
+                            }
+                        }
+                    };
+                    if expected_type != actual_type {
+                        return Err(Trap::IndirectCallTypeMismatch);
+                    }
+                    self.call_function(func_addr)?;
                 }
 
                 Instruction::Br(label_idx) => {
@@ -553,5 +644,62 @@ impl Vm {
         }
 
         Ok(())
+    }
+
+    /// Call a function by its store-level address.
+    fn call_function(&mut self, func_addr: u32) -> Result<(), Trap> {
+        let func = self
+            .store
+            .func(func_addr)
+            .ok_or_else(|| Trap::Other(format!("unknown function address {}", func_addr)))?
+            .clone();
+
+        match func {
+            FuncInstance::Local {
+                type_idx,
+                module_idx,
+                code,
+                locals: local_decls,
+            } => {
+                let module = self
+                    .modules
+                    .get(module_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid module index".into()))?;
+                let func_type = module
+                    .types
+                    .get(type_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid type index".into()))?;
+
+                let param_count = func_type.params.len();
+                let return_arity = func_type.results.len();
+
+                if self.stack.len() < param_count {
+                    return Err(Trap::Other("stack underflow on call".into()));
+                }
+                let params = self.stack.split_off(self.stack.len() - param_count);
+
+                let mut locals = params;
+                for &(count, vt) in &local_decls {
+                    for _ in 0..count {
+                        locals.push(Value::default_for(vt));
+                    }
+                }
+
+                let frame = Frame {
+                    locals,
+                    module_idx,
+                    pc: 0,
+                    instructions: code,
+                    return_arity,
+                    labels: Vec::new(),
+                };
+                self.frames.push(frame);
+                self.execute_frame()?;
+                Ok(())
+            }
+            FuncInstance::Host { name, .. } => {
+                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            }
+        }
     }
 }

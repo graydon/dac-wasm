@@ -1,6 +1,7 @@
 /// Function instance representations for the runtime.
 
 use crate::instruction::Instruction;
+use crate::types::ValueType;
 
 /// A function instance: either a locally-defined wasm function or a host-provided one.
 #[derive(Debug, Clone)]
@@ -10,6 +11,7 @@ pub enum FuncInstance {
         type_idx: u32,
         module_idx: u32,
         code: Vec<Instruction>,
+        locals: Vec<(u32, ValueType)>,
     },
     /// A host-provided function (stub for now).
     Host {

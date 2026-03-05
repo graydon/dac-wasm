@@ -123,6 +123,7 @@ impl Vm {
                 type_idx,
                 module_idx,
                 code,
+                locals: declared_locals,
             } => {
                 // Look up the function type to determine return arity and local types.
                 let mod_inst = self
@@ -136,15 +137,11 @@ impl Vm {
 
                 let return_arity = func_type.results.len();
 
-                // Build locals: args first, then zero-initialized locals for the rest.
-                // The code body locals are encoded in the instruction stream;
-                // for now, we just use the args as locals.
+                // Build locals: args first, then zero-initialized declared locals.
                 let mut locals = args;
-
-                // Extend locals with default values for any declared locals
-                // (In wasm, the code section body declares local types after params.
-                //  For now we rely on the instructions vec and the args.)
-                // Additional locals will be handled in a future iteration.
+                for vt in &declared_locals {
+                    locals.push(Value::default_for(*vt));
+                }
 
                 let branch_targets = compute_branch_targets(&code);
                 let frame = Frame {
@@ -307,6 +304,128 @@ impl Vm {
                     if c != 0 {
                         self.do_branch(label_idx)?;
                     }
+                }
+
+                Instruction::BrTable { ref targets, default } => {
+                    let idx_val = self
+                        .stack
+                        .pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on br_table".into()))?;
+                    let i = match idx_val {
+                        Value::I32(n) => n as u32,
+                        _ => return Err(Trap::Other("br_table index must be i32".into())),
+                    };
+                    let label_idx = if (i as usize) < targets.len() {
+                        targets[i as usize]
+                    } else {
+                        default
+                    };
+                    self.do_branch(label_idx)?;
+                }
+
+                Instruction::Call(func_idx) => {
+                    let mod_idx = self.frames[frame_idx].module_idx;
+                    let mod_inst = self
+                        .modules
+                        .get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
+                    let func_addr = mod_inst
+                        .func_addr(func_idx)
+                        .ok_or_else(|| Trap::Other("function index out of bounds".into()))?;
+                    let func = self
+                        .store
+                        .func(func_addr)
+                        .ok_or_else(|| Trap::Other("function address out of bounds".into()))?
+                        .clone();
+                    let type_idx = func.type_index();
+                    let func_type = self
+                        .modules
+                        .get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
+                        .types
+                        .get(type_idx as usize)
+                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
+                        .clone();
+                    let param_count = func_type.params.len();
+                    let mut args = Vec::with_capacity(param_count);
+                    for _ in 0..param_count {
+                        args.push(
+                            self.stack
+                                .pop()
+                                .ok_or_else(|| Trap::Other("stack underflow on call".into()))?,
+                        );
+                    }
+                    args.reverse();
+                    let results = self.invoke(func_addr, args)?;
+                    self.stack.extend(results);
+                }
+
+                Instruction::CallIndirect(type_idx) => {
+                    let idx_val = self
+                        .stack
+                        .pop()
+                        .ok_or_else(|| Trap::Other("stack underflow on call_indirect".into()))?;
+                    let elem_idx = match idx_val {
+                        Value::I32(n) => n as u32,
+                        _ => return Err(Trap::Other("call_indirect index must be i32".into())),
+                    };
+                    let mod_idx = self.frames[frame_idx].module_idx;
+                    let mod_inst = self
+                        .modules
+                        .get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?;
+                    let table_addr = mod_inst
+                        .table_addr(0)
+                        .ok_or_else(|| Trap::Other("table 0 not found".into()))?;
+                    let func_addr = self
+                        .store
+                        .table(table_addr)
+                        .ok_or(Trap::UndefinedElement)?
+                        .get(elem_idx)?
+                        .ok_or(Trap::UninitializedElement)?;
+                    let func = self
+                        .store
+                        .func(func_addr)
+                        .ok_or_else(|| Trap::Other("function address out of bounds".into()))?
+                        .clone();
+                    // Validate type: compare expected vs actual function type structurally.
+                    let expected_type = self
+                        .modules
+                        .get(mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
+                        .types
+                        .get(type_idx as usize)
+                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
+                        .clone();
+                    // Get actual type from the function's owning module.
+                    let actual_mod_idx = match &func {
+                        FuncInstance::Local { module_idx, .. } => *module_idx,
+                        FuncInstance::Host { .. } => mod_idx,
+                    };
+                    let actual_type_idx = func.type_index();
+                    let actual_type = self
+                        .modules
+                        .get(actual_mod_idx as usize)
+                        .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
+                        .types
+                        .get(actual_type_idx as usize)
+                        .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
+                        .clone();
+                    if expected_type != actual_type {
+                        return Err(Trap::IndirectCallTypeMismatch);
+                    }
+                    let param_count = expected_type.params.len();
+                    let mut args = Vec::with_capacity(param_count);
+                    for _ in 0..param_count {
+                        args.push(
+                            self.stack.pop().ok_or_else(|| {
+                                Trap::Other("stack underflow on call_indirect".into())
+                            })?,
+                        );
+                    }
+                    args.reverse();
+                    let results = self.invoke(func_addr, args)?;
+                    self.stack.extend(results);
                 }
 
                 Instruction::I32Const(v) => {

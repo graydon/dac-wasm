@@ -17,6 +17,7 @@ macro_rules! run_vm {
             type_idx: 0,
             module_idx: 0,
             code: $code,
+            locals: vec![],
         });
         let mi = ModuleInstance::new(vec![ft]);
         let mut vm = Vm::new(store, vec![mi]);

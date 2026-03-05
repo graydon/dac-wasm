@@ -1,6 +1,7 @@
 //! Function instances for the WebAssembly runtime.
 
 use crate::instruction::Instruction;
+use crate::types::ValueType;
 
 /// A function instance — either a locally-defined wasm function or a host import.
 #[derive(Debug, Clone)]
@@ -10,6 +11,8 @@ pub enum FuncInstance {
         type_idx: u32,
         module_idx: u32,
         code: Vec<Instruction>,
+        /// Non-parameter local variable types (zero-initialized at call time).
+        locals: Vec<ValueType>,
     },
     /// A host-provided function (stub).
     Host {
