@@ -111,4 +111,6 @@ mod test_wat_folded;
 #[cfg(test)]
 mod test_wat_names;
 #[cfg(test)]
+mod test_wat_labels;
+#[cfg(test)]
 mod test_wat_stress;
