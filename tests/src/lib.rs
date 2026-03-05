@@ -10,3 +10,7 @@ mod test_values;
 mod test_opcode;
 #[cfg(test)]
 mod test_external_kind;
+#[cfg(test)]
+mod test_leb128;
+#[cfg(test)]
+mod test_module_header;
