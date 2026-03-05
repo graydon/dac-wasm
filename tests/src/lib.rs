@@ -127,4 +127,6 @@ mod test_wat_comments_hex;
 #[cfg(test)]
 mod test_wat_integration;
 #[cfg(test)]
+mod test_wat_named_exports;
+#[cfg(test)]
 mod test_trunc_boundary;
