@@ -250,6 +250,21 @@ impl Vm {
                     crate::exec_i32::exec_i32(&mut self.stack, &instr)?;
                 }
 
+                Instruction::I64Eqz | Instruction::I64Eq | Instruction::I64Ne
+                | Instruction::I64LtS | Instruction::I64LtU
+                | Instruction::I64GtS | Instruction::I64GtU
+                | Instruction::I64LeS | Instruction::I64LeU
+                | Instruction::I64GeS | Instruction::I64GeU
+                | Instruction::I64Clz | Instruction::I64Ctz | Instruction::I64Popcnt
+                | Instruction::I64Add | Instruction::I64Sub | Instruction::I64Mul
+                | Instruction::I64DivS | Instruction::I64DivU
+                | Instruction::I64RemS | Instruction::I64RemU
+                | Instruction::I64And | Instruction::I64Or | Instruction::I64Xor
+                | Instruction::I64Shl | Instruction::I64ShrS | Instruction::I64ShrU
+                | Instruction::I64Rotl | Instruction::I64Rotr => {
+                    crate::exec_i64::exec_i64(&mut self.stack, &instr)?;
+                }
+
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));
                 }

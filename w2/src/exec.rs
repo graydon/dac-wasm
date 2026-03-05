@@ -1,6 +1,7 @@
 //! Core execution engine for the WebAssembly interpreter.
 
 use crate::exec_i32;
+use crate::exec_i64;
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
@@ -269,6 +270,39 @@ impl Vm {
                 Instruction::I32ShrU => exec_i32::i32_shr_u(&mut self.stack)?,
                 Instruction::I32Rotl => exec_i32::i32_rotl(&mut self.stack)?,
                 Instruction::I32Rotr => exec_i32::i32_rotr(&mut self.stack)?,
+
+                // ---- i64 comparison ----
+                Instruction::I64Eqz => exec_i64::i64_eqz(&mut self.stack)?,
+                Instruction::I64Eq => exec_i64::i64_eq(&mut self.stack)?,
+                Instruction::I64Ne => exec_i64::i64_ne(&mut self.stack)?,
+                Instruction::I64LtS => exec_i64::i64_lt_s(&mut self.stack)?,
+                Instruction::I64LtU => exec_i64::i64_lt_u(&mut self.stack)?,
+                Instruction::I64GtS => exec_i64::i64_gt_s(&mut self.stack)?,
+                Instruction::I64GtU => exec_i64::i64_gt_u(&mut self.stack)?,
+                Instruction::I64LeS => exec_i64::i64_le_s(&mut self.stack)?,
+                Instruction::I64LeU => exec_i64::i64_le_u(&mut self.stack)?,
+                Instruction::I64GeS => exec_i64::i64_ge_s(&mut self.stack)?,
+                Instruction::I64GeU => exec_i64::i64_ge_u(&mut self.stack)?,
+
+                // ---- i64 arithmetic ----
+                Instruction::I64Clz => exec_i64::i64_clz(&mut self.stack)?,
+                Instruction::I64Ctz => exec_i64::i64_ctz(&mut self.stack)?,
+                Instruction::I64Popcnt => exec_i64::i64_popcnt(&mut self.stack)?,
+                Instruction::I64Add => exec_i64::i64_add(&mut self.stack)?,
+                Instruction::I64Sub => exec_i64::i64_sub(&mut self.stack)?,
+                Instruction::I64Mul => exec_i64::i64_mul(&mut self.stack)?,
+                Instruction::I64DivS => exec_i64::i64_div_s(&mut self.stack)?,
+                Instruction::I64DivU => exec_i64::i64_div_u(&mut self.stack)?,
+                Instruction::I64RemS => exec_i64::i64_rem_s(&mut self.stack)?,
+                Instruction::I64RemU => exec_i64::i64_rem_u(&mut self.stack)?,
+                Instruction::I64And => exec_i64::i64_and(&mut self.stack)?,
+                Instruction::I64Or => exec_i64::i64_or(&mut self.stack)?,
+                Instruction::I64Xor => exec_i64::i64_xor(&mut self.stack)?,
+                Instruction::I64Shl => exec_i64::i64_shl(&mut self.stack)?,
+                Instruction::I64ShrS => exec_i64::i64_shr_s(&mut self.stack)?,
+                Instruction::I64ShrU => exec_i64::i64_shr_u(&mut self.stack)?,
+                Instruction::I64Rotl => exec_i64::i64_rotl(&mut self.stack)?,
+                Instruction::I64Rotr => exec_i64::i64_rotr(&mut self.stack)?,
 
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));

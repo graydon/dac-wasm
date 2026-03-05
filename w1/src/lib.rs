@@ -31,3 +31,4 @@ pub mod types;
 pub mod values;
 pub mod exec;
 pub mod exec_i32;
+pub mod exec_i64;

@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit cfaff63 on dev branch)
+## Current State (as of commit 5721374 on dev branch)
 
-**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working. A basic execution engine skeleton exists.** 298 differential tests pass. Each crate (w1/w2/w3) has 31 source files (30 + exec.rs). The `Vm` struct has a value stack, frame stack, store, and module instances. `invoke()` pushes a frame and calls `execute_frame()`, which dispatches instructions in a loop. Currently implemented instructions: `Nop`, `Unreachable`, `I32Const`, `I64Const`, `F32Const`, `F64Const`, `Drop`, `Select`, `Return`, `End`, `GetLocal`, `SetLocal`, `TeeLocal`. All other instructions hit the `_ => unimplemented` catch-all and trap. **No arithmetic, comparison, bitwise, or global variable operations are wired up yet.**
+**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working. The execution engine handles basic instructions plus all i32 arithmetic/comparison and global variable access.** 310 differential tests pass. Each crate (w1/w2/w3) has 32 source files including `exec.rs` and `exec_i32.rs`. The `Vm` struct dispatches instructions in `execute_frame()`. The `exec_i32` module (separate file) handles all 29 i32 ops (unary, comparison, arithmetic, bitwise, shifts/rotates) with correct wrapping semantics, division/remainder traps, and 5-bit shift masking. `GetGlobal`/`SetGlobal` are wired up in `exec.rs` using module address indirection into the Store. **No i64, f32, f64 arithmetic/comparison, conversions, control flow, memory load/store, or call instructions are implemented yet.**
 
 ### Completed Iterations
 
@@ -31,10 +31,11 @@
 | 15 | Store (memories/tables/globals/funcs vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
 | 16 | Module instantiation: `instantiate()` allocates memories/tables/globals/funcs into Store, evaluates init exprs, copies data & element segments, wires exports, records start func | `instantiate.rs` | 283 |
 | 17 | Execution engine skeleton: `Vm` struct, `Frame`, `invoke()`, `execute_frame()` dispatch loop; handles Nop, Unreachable, const ops, Drop, Select, Return, End, GetLocal, SetLocal, TeeLocal | `exec.rs` | 298 |
+| 18 | i32 arithmetic/comparison ops (29 ops) in separate `exec_i32.rs` module + GetGlobal/SetGlobal in `exec.rs`; wrapping arithmetic, div/rem traps, 5-bit shift masking, all comparisons | `exec_i32.rs`, `exec.rs` | 310 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 31 source files in `src/`:
+Each crate has 32 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -44,7 +45,7 @@ Each crate has 31 source files in `src/`:
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
-- **Execution engine**: `exec.rs`
+- **Execution engine**: `exec.rs`, `exec_i32.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
@@ -91,9 +92,9 @@ Each crate has 31 source files in `src/`:
 ### Execution Engine (IN PROGRESS)
 - [x] **Execution skeleton**: `Vm` struct, `Frame`, `invoke()`, `execute_frame()` dispatch loop; Nop, Unreachable, End/Return, const instructions (I32Const, I64Const, F32Const, F64Const), Drop, Select
 - [x] **Variable ops (local)**: GetLocal, SetLocal, TeeLocal
-- [ ] **Variable ops (global)**: GetGlobal, SetGlobal
-- [ ] **i32 arithmetic**: I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz
-- [ ] **i32 comparison**: I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU
+- [x] **Variable ops (global)**: GetGlobal, SetGlobal
+- [x] **i32 arithmetic**: I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz
+- [x] **i32 comparison**: I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU
 - [ ] **i64 arithmetic + comparison**: (same ops as i32, for 64-bit)
 - [ ] **Floating point arithmetic**: f32/f64 add/sub/mul/div/sqrt/min/max/ceil/floor/trunc/nearest/abs/neg/copysign
 - [ ] **Floating point comparison**: f32/f64 eq/ne/lt/gt/le/ge
@@ -105,69 +106,34 @@ Each crate has 31 source files in `src/`:
 ### Validation (NOT STARTED)
 - [ ] Type checking (single-pass)
 
-## Next Task: Iteration 18
+## Next Task: Iteration 19
 
-**Goal**: Implement i32 arithmetic and comparison operations in `exec.rs` across all three crates (w1/w2/w3), plus `GetGlobal`/`SetGlobal`.
+**Goal**: Implement i64 arithmetic and comparison operations in a new `exec_i64.rs` module across all three crates (w1/w2/w3), mirroring the `exec_i32.rs` pattern.
 
 **Scope** (small, well-defined increment):
-1. Add `GetGlobal(idx)` and `SetGlobal(idx)` dispatch arms in `execute_frame()` — look up the global in the store via the module's `global_addrs` indirection, call `get()`/`set()` on `GlobalInstance`.
-2. Add all **i32 arithmetic** dispatch arms (19 ops): I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz. Use wrapping arithmetic for sign-agnostic ops; trap on div/rem by zero and signed overflow (INT32_MIN / -1). Shifts mask count to 5 bits. Comparisons return i32 (0 or 1).
-3. Add all **i32 comparison** dispatch arms (10 ops): I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU.
-4. Write differential tests covering: basic add/sub/mul, division by zero trap, signed overflow trap, rem edge cases, all comparison ops, shifts/rotates, clz/ctz/popcnt/eqz, GetGlobal/SetGlobal.
+1. Create `exec_i64.rs` in each crate (w1/w2/w3) with a `pop_i64()` helper and `pub fn exec_i64(stack, instr)` that handles all 29 i64 ops:
+   - **Unary** (4): I64Eqz (returns i32!), I64Clz, I64Ctz, I64Popcnt
+   - **Comparison** (10): I64Eq, I64Ne, I64LtS, I64LtU, I64GtS, I64GtU, I64LeS, I64LeU, I64GeS, I64GeU (all return i32)
+   - **Arithmetic** (5): I64Add, I64Sub, I64Mul, I64DivS, I64DivU
+   - **Remainder** (2): I64RemS, I64RemU
+   - **Bitwise** (3): I64And, I64Or, I64Xor
+   - **Shifts/Rotates** (5): I64Shl, I64ShrS, I64ShrU, I64Rotl, I64Rotr
+2. Add `pub mod exec_i64;` to each crate's `lib.rs`.
+3. Wire i64 instruction dispatch in `exec.rs` `execute_frame()` (match arm delegating to `exec_i64::exec_i64()`), mirroring the i32 pattern.
+4. Write differential tests in `tests/src/test_exec_i64.rs` (add to `tests/src/lib.rs`).
 
 **Key spec semantics to respect** (from spec/Semantics.md):
 - Division/remainder by zero → `IntegerDivideByZero` trap
-- Signed division overflow (i32::MIN / -1) → `IntegerOverflow` trap
+- Signed division overflow (i64::MIN / -1) → `IntegerOverflow` trap
 - Signed remainder with non-zero denominator never traps (even when corresponding division would)
-- Shifts: count masked to least 5 significant bits
-- Rotates: count treated as unsigned, effectively masked to 5 bits
-- All comparison operators return i32 (1 = true, 0 = false)
+- Shifts: count masked to least 6 significant bits (mod 64)
+- Rotates: count treated as unsigned, effectively masked to 6 bits
+- All comparison operators and I64Eqz return **i32** (1 = true, 0 = false), not i64
 
-**Files to modify**: `w1/src/exec.rs`, `w2/src/exec.rs`, `w3/src/exec.rs`, `tests/src/test_exec.rs`, `tests/src/lib.rs` (if needed)
+**Files to create**: `w1/src/exec_i64.rs`, `w2/src/exec_i64.rs`, `w3/src/exec_i64.rs`, `tests/src/test_exec_i64.rs`
+**Files to modify**: `w1/src/lib.rs`, `w2/src/lib.rs`, `w3/src/lib.rs`, `w1/src/exec.rs`, `w2/src/exec.rs`, `w3/src/exec.rs`, `tests/src/lib.rs`
+
 - [ ] Structured control flow validation
 - [ ] Function signature matching
 - [ ] Memory/table limit constraints (max 1 each in MVP)
 - [ ] Import/export constraints
-
-## Next Task: Iteration 17
-
-**Execution engine skeleton** — Add an `execute.rs` module to each crate (w1/w2/w3) containing:
-
-1. A `Frame` struct holding: `locals: Vec<Value>`, `instructions: Vec<Instruction>` (or a reference/slice), `pc: usize` (program counter), `return_arity: usize` (0 or 1 in MVP).
-2. A public `execute(store: &mut Store, instance: &ModuleInstance, func_addr: u32, args: Vec<Value>) -> Result<Option<Value>, Trap>` function that:
-   - Looks up the `FuncInstance::Local` from the Store
-   - Resolves the `FuncType` from the ModuleInstance types
-   - Initializes locals (args + zero-initialized declared locals)
-   - Runs an instruction dispatch loop over the function's instruction list
-   - Handles: `Unreachable` (trap), `Nop` (no-op), `I32Const`/`I64Const`/`F32Const`/`F64Const` (push), `Drop` (pop), `Select` (ternary), `End`/`Return` (pop return value if arity=1, return)
-3. **Wire up instantiation**: change `instantiate()` to parse each `FunctionBody.code` bytecode through `parse_instructions()` and store the resulting `Vec<Instruction>` in `FuncInstance::Local.code` instead of `Vec::new()`.
-4. Differential tests: invoke simple functions through `execute()` and compare results across w1/w2/w3. Test cases: empty void function, function returning i32 const, drop+const, select, unreachable trap.
-
----
-
-## Next Task
-
-**Iteration 16 — Module instantiation (no imports, no start call)**
-
-The bridge between the decoded `Module` and a live runtime. Given a decoded `Module` and a `&mut Store`, produce a `ModuleInstance` with all runtime instances allocated.
-
-### What to build
-
-Add an `instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance, Trap>` function (new file `instantiate.rs` per crate) that:
-
-1. **Add FuncInstance to Store** (prerequisite): add `funcs: Vec<FuncInstance>` to Store with `add_func()` / `func()` / `func_mut()` accessors, mirroring the existing memory/table/global pattern.
-2. **Allocate functions**: for each code body in `module.code`, create a `FuncInstance::Local` with the corresponding type index from `module.functions[i]` and parsed instructions, add to Store.
-3. **Allocate memories**: for each memory type in `module.memories`, create `Memory::new(min, max)` and `store.add_memory()`.
-4. **Allocate tables**: for each table type in `module.tables`, create `Table::new(min, max)` and `store.add_table()`.
-5. **Allocate globals**: for each `GlobalEntry` in `module.globals`, evaluate its `InitExpr` to get the initial `Value` (only const ops — I32Const/I64Const/F32Const/F64Const), create `GlobalInstance::new(value, mutable)`, and `store.add_global()`.
-6. **Copy data segments**: for each `DataSegment`, evaluate its offset `InitExpr` to get an i32 offset, then write bytes into the appropriate memory.
-7. **Copy element segments**: for each `ElementSegment`, evaluate its offset `InitExpr` to get an i32 offset, then set table entries for each function index.
-8. **Wire exports**: copy `module.exports` into `ModuleInstance.export_map`.
-9. **Record start**: copy `module.start` into `ModuleInstance.start_func` (but do NOT execute it).
-
-### Scope constraints
-
-- No import resolution (modules with imports return an error).
-- No start function execution (just record it).
-- Init expression evaluation limited to const ops (I32Const, I64Const, F32Const, F64Const). GetGlobal deferred.
-- ~15–20 new differential tests: instantiate minimal modules, verify memories/tables/globals/data/elements are correctly populated in the Store.
