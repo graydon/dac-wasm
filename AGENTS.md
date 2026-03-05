@@ -1,0 +1,1 @@
+NEVER write to files outside the directory you are assigned to work in, even in passing as part of some bash command. NEVER write to /tmp. You will block progress of the harness if you attempt to write to any files outside of the workspace. If you need a temporary directory, make one INSIDE the workspace.
