@@ -74,3 +74,5 @@ mod test_exec_conv;
 mod test_exec_mem;
 #[cfg(test)]
 mod test_exec_control;
+#[cfg(test)]
+mod test_exec_call;
