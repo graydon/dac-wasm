@@ -30,6 +30,7 @@ pub mod func_instance;
 pub mod module_instance;
 pub mod instantiate;
 pub mod exec;
+pub mod vm_link;
 pub mod exec_control;
 pub mod exec_i32;
 pub mod exec_i64;

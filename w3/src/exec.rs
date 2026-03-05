@@ -1,17 +1,8 @@
 /// Core interpreter execution engine.
 
-use crate::exec_i32;
-use crate::exec_i64;
-use crate::exec_f32;
-use crate::exec_f64;
-use crate::exec_conv;
-use crate::exec_mem;
-use crate::exec_control;
+use crate::{exec_i32, exec_i64, exec_f32, exec_f64, exec_conv, exec_mem, exec_control};
 use crate::func_instance::FuncInstance;
-use crate::instruction::Instruction;
-use crate::module_instance::ModuleInstance;
-use crate::store::Store;
-use crate::trap::Trap;
+use crate::{instruction::Instruction, module_instance::ModuleInstance, store::Store, trap::Trap};
 use crate::values::Value;
 
 // Re-export control-flow types so the public API stays the same.
@@ -38,18 +29,16 @@ pub struct Vm {
     pub frames: Vec<Frame>,
     pub store: Store,
     pub modules: Vec<ModuleInstance>,
+    pub module_names: Vec<String>,
     host_funcs: Vec<Box<HostFunc>>,
 }
 
 impl std::fmt::Debug for Vm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Vm")
-            .field("stack", &self.stack)
-            .field("frames", &self.frames)
-            .field("store", &self.store)
-            .field("modules", &self.modules)
-            .field("host_funcs", &format_args!("[{} host fns]", self.host_funcs.len()))
-            .finish()
+        f.debug_struct("Vm").field("stack", &self.stack).field("frames", &self.frames)
+            .field("store", &self.store).field("modules", &self.modules)
+            .field("module_names", &self.module_names)
+            .field("host_funcs", &format_args!("[{} host fns]", self.host_funcs.len())).finish()
     }
 }
 
@@ -61,6 +50,7 @@ impl Vm {
             frames: Vec::new(),
             store,
             modules,
+            module_names: Vec::new(),
             host_funcs: Vec::new(),
         }
     }
@@ -600,12 +590,9 @@ impl Vm {
 
     /// Execute the start function of the given module, if one is defined.
     pub fn run_start(&mut self, module_idx: usize) -> Result<(), Trap> {
-        let start_func = self
-            .modules
-            .get(module_idx)
-            .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
-            .start_func;
-        if let Some(func_addr) = start_func {
+        if let Some(func_addr) = self.modules.get(module_idx)
+            .ok_or_else(|| Trap::Other("module index out of bounds".into()))?.start_func
+        {
             self.invoke(func_addr, vec![])?;
         }
         Ok(())

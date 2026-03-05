@@ -11,10 +11,13 @@ use crate::exec_f64;
 use crate::exec_conv;
 use crate::exec_mem;
 use crate::func_instance::FuncInstance;
+use crate::instantiate::{ImportValue, instantiate};
 use crate::instruction::Instruction;
+use crate::module::Module;
 use crate::module_instance::ModuleInstance;
 use crate::store::Store;
 use crate::trap::Trap;
+use crate::types::ExternalKind;
 use crate::values::Value;
 
 /// Type alias for host function callbacks.
@@ -39,6 +42,7 @@ pub struct Vm {
     pub frames: Vec<Frame>,
     pub store: Store,
     pub modules: Vec<ModuleInstance>,
+    pub module_names: Vec<String>,
     host_funcs: Vec<Box<HostFunc>>,
 }
 
@@ -49,6 +53,7 @@ impl std::fmt::Debug for Vm {
             .field("frames", &self.frames)
             .field("store", &self.store)
             .field("modules", &self.modules)
+            .field("module_names", &self.module_names)
             .field("host_funcs", &format!("[{} host funcs]", self.host_funcs.len()))
             .finish()
     }
@@ -57,13 +62,78 @@ impl std::fmt::Debug for Vm {
 impl Vm {
     /// Create a new VM with the given store and module instances.
     pub fn new(store: Store, modules: Vec<ModuleInstance>) -> Self {
+        let module_names = vec![String::new(); modules.len()];
         Self {
             stack: Vec::new(),
             frames: Vec::new(),
             store,
             modules,
+            module_names,
             host_funcs: Vec::new(),
         }
+    }
+
+    /// Instantiate a wasm module, resolving its imports against previously
+    /// loaded named modules, and register it under `name`.
+    /// Returns the module index on success.
+    pub fn add_module(&mut self, name: &str, module: &Module) -> Result<u32, Trap> {
+        let module_idx = self.modules.len() as u32;
+
+        // Resolve imports from previously-registered modules.
+        let mut import_values = Vec::new();
+        for entry in &module.imports {
+            let src_mod_idx = self
+                .module_names
+                .iter()
+                .position(|n| n == &entry.module)
+                .ok_or_else(|| {
+                    Trap::Other(format!(
+                        "unknown import module '{}'",
+                        entry.module
+                    ))
+                })?;
+            let src_instance = &self.modules[src_mod_idx];
+            let (kind, local_idx) =
+                src_instance.find_export(&entry.field).ok_or_else(|| {
+                    Trap::Other(format!(
+                        "export '{}' not found in module '{}'",
+                        entry.field, entry.module
+                    ))
+                })?;
+            let iv = match kind {
+                ExternalKind::Function => {
+                    let addr = src_instance.func_addr(local_idx).ok_or_else(|| {
+                        Trap::Other("invalid function export index".into())
+                    })?;
+                    ImportValue::Function(addr)
+                }
+                ExternalKind::Table => {
+                    let addr = src_instance.table_addr(local_idx).ok_or_else(|| {
+                        Trap::Other("invalid table export index".into())
+                    })?;
+                    ImportValue::Table(addr)
+                }
+                ExternalKind::Memory => {
+                    let addr = src_instance.memory_addr(local_idx).ok_or_else(|| {
+                        Trap::Other("invalid memory export index".into())
+                    })?;
+                    ImportValue::Memory(addr)
+                }
+                ExternalKind::Global => {
+                    let addr = src_instance.global_addr(local_idx).ok_or_else(|| {
+                        Trap::Other("invalid global export index".into())
+                    })?;
+                    ImportValue::Global(addr)
+                }
+            };
+            import_values.push(iv);
+        }
+
+        let instance =
+            instantiate(module, &mut self.store, module_idx, &import_values)?;
+        self.modules.push(instance);
+        self.module_names.push(name.to_string());
+        Ok(module_idx)
     }
 
     /// Return an immutable reference to the store.

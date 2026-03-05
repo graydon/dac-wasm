@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 4aab1e8 on dev branch)
+## Current State (as of commit ac17cd8 on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 395 differential tests pass across 29 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and full import resolution (function, memory, table, global) during instantiation are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 399 differential tests pass across 30 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, full import resolution (function, memory, table, global), and host function callback support are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`. Host functions are invoked via `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callbacks registered on the `Vm`.
 
 ### Completed Iterations
 
@@ -43,6 +43,7 @@
 | 27 | Function import resolution in `instantiate()`: accepts `imports: &[u32]` (pre-resolved store addrs for function imports), prepends imported func addrs before locally-defined funcs; 4 new tests (import_add_function, import_call_chain, import_missing_trap, import_mixed_multiple) | `instantiate.rs` | 390 |
 | 28 | Refactored `exec.rs` → `exec.rs` + `exec_control.rs`: extracted control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable), `exec_br()`, `precompute_targets()`, Label/LabelKind types into dedicated module. No new tests — pure structural refactor for maintainability. | `exec.rs`, `exec_control.rs` | 390 |
 | 29 | Memory/table/global import resolution in `instantiate()`: accepts pre-resolved store addresses for all import kinds (memory, table, global) alongside existing function imports. 5 new tests covering imported memory read/write, imported table call_indirect, imported global get/set, and mixed multi-kind imports. | `instantiate.rs` | 395 |
+| 30 | Host function call support: `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callback type; `Vm::register_host_func()` stores callbacks; `FuncInstance::Host` gained `host_index: u32` + `module_idx: u32` fields; `call_function()` dispatches Host variant by invoking the registered callback with args from the value stack. 4 new tests (host_func_basic, host_func_with_args, host_func_traps, host_func_called_from_wasm). | `exec.rs`, `func_instance.rs` | 399 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -140,7 +141,7 @@ Each crate has 38 source files in `src/`:
 
 ### Missing Features (beyond instruction dispatch)
 4. ~~**Memory/table/global import resolution**~~ — FIXED in iter 29. All import kinds (function, memory, table, global) are now resolved during instantiation.
-5. **Host function calls** — `FuncInstance::Host` exists but always traps with "not implemented".
+5. ~~**Host function calls**~~ — FIXED in iter 30. `FuncInstance::Host` now carries a `host_index` that dispatches to a registered `HostFunc` callback on the `Vm`.
 6. **Validation / type checking** — no pre-execution validation pass.
 7. **Multi-module linking** — `Vm` holds `Vec<ModuleInstance>` and function imports work, but there's no ergonomic API to link exports of one module to imports of another end-to-end.
 
@@ -156,9 +157,9 @@ Each crate has 38 source files in `src/`:
 
 | File | Lines | Recommendation |
 |------|-------|----------------|
-| w2/src/exec.rs | 609 | Post-split size. Main dispatch + call logic. Manageable. |
-| w1/src/exec.rs | 556 | Post-split size. Same. |
-| w3/src/exec.rs | 553 | Post-split size. Same. |
+| w2/src/exec.rs | 699 | Post-split + host func support. Main dispatch + call logic. Getting large. |
+| w1/src/exec.rs | 652 | Post-split + host func support. Same. |
+| w3/src/exec.rs | 613 | Post-split + host func support. Same. |
 | w3/src/instruction.rs | 522 | Mostly the enum definition + parser. Acceptable. |
 | w2/src/instruction.rs | 511 | Same as w3. |
 | w1/src/opcode.rs | 401 | Large but purely declarative (opcode constants). Fine as-is. |
@@ -171,13 +172,12 @@ Each crate has 38 source files in `src/`:
 | w2/src/exec_i32.rs | 244 | Borderline. Fine for now. |
 | w3/src/exec_i32.rs | 216 | Fine. |
 
-**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Control flow dispatch is now in exec_control.rs (279–307 lines). All files are in a healthy range for further feature additions.
+**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Iter 30 host function support grew exec.rs back to 613–699 lines. Control flow dispatch is now in exec_control.rs (279–307 lines). Files are still manageable but exec.rs in w2 is approaching the 700-line mark; further extraction (e.g., host dispatch) may be warranted.
 
 ## Next Steps Priority
 
-1. **Host function call support** — `FuncInstance::Host` currently always traps; implement callback mechanism so host functions can execute real logic
-2. **Multi-module linking API** — ergonomic `Vm::add_module()` that does instantiate + automatic import resolution from previously-registered modules
-3. **Edge-case hardening tests** — nested control flow, multi-target BrTable, boundary memory accesses, NaN propagation corner cases, conversion trunc near limits
-4. **Randomized differential tests** — fuzz-style tests generating random valid wasm modules and comparing w1/w2/w3 outputs
-5. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
+1. **Multi-module linking API** — ergonomic `Vm::add_module()` that does instantiate + automatic import resolution from previously-registered modules' exports
+2. **Edge-case hardening tests** — nested control flow, multi-target BrTable, boundary memory accesses, NaN propagation corner cases, conversion trunc near limits
+3. **Randomized differential tests** — fuzz-style tests generating random valid wasm modules and comparing w1/w2/w3 outputs
+4. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
 
