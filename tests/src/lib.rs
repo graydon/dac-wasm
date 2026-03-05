@@ -72,3 +72,5 @@ mod test_exec_f64;
 mod test_exec_conv;
 #[cfg(test)]
 mod test_exec_mem;
+#[cfg(test)]
+mod test_exec_control;
