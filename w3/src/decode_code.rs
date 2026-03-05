@@ -46,7 +46,7 @@ pub fn decode_code_section(data: &[u8]) -> Result<Vec<FunctionBody>, DecodeError
 
         if code.last() != Some(&0x0B) {
             return Err(DecodeError::Other(
-                "function body must end with 0x0B (end)".into(),
+                "function body must end with 0x0B (end opcode)".into(),
             ));
         }
 

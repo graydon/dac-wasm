@@ -37,4 +37,6 @@ mod test_decode_global;
 #[cfg(test)]
 mod test_decode_element;
 #[cfg(test)]
+mod test_decode_code;
+#[cfg(test)]
 mod test_decode_data;
