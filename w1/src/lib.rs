@@ -1,6 +1,7 @@
 // WebAssembly MVP interpreter — core type definitions
 
 pub mod binary;
+pub mod decode_code;
 pub mod decode_data;
 pub mod decode_element;
 pub mod decode_export;
