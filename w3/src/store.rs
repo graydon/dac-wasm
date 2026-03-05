@@ -1,5 +1,6 @@
 /// The runtime Store holds all instantiated memories, tables, and globals.
 
+use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
 use crate::memory::Memory;
 use crate::table::Table;
@@ -10,6 +11,7 @@ pub struct Store {
     pub memories: Vec<Memory>,
     pub tables: Vec<Table>,
     pub globals: Vec<GlobalInstance>,
+    pub funcs: Vec<FuncInstance>,
 }
 
 impl Store {
@@ -19,6 +21,7 @@ impl Store {
             memories: Vec::new(),
             tables: Vec::new(),
             globals: Vec::new(),
+            funcs: Vec::new(),
         }
     }
 
@@ -71,5 +74,17 @@ impl Store {
     /// Get a mutable reference to a global by index.
     pub fn global_mut(&mut self, idx: u32) -> Option<&mut GlobalInstance> {
         self.globals.get_mut(idx as usize)
+    }
+
+    /// Add a function instance and return its index.
+    pub fn add_func(&mut self, f: FuncInstance) -> u32 {
+        let idx = self.funcs.len() as u32;
+        self.funcs.push(f);
+        idx
+    }
+
+    /// Get a shared reference to a function instance by index.
+    pub fn func(&self, idx: u32) -> Option<&FuncInstance> {
+        self.funcs.get(idx as usize)
     }
 }

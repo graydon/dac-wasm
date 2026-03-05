@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 14e85f1 on dev branch)
+## Current State (as of commit 26a9c53 on dev branch)
 
-**All binary decoding is complete. Four runtime data structures — Trap, Memory, Table, GlobalInstance — are implemented.** 247 differential tests pass. Each crate (w1/w2/w3) has 26 source files. No execution engine, Store, ModuleInstance, or module instantiation exists yet.
+**All binary decoding is complete. All runtime data structures are implemented: Trap, Memory, Table, GlobalInstance, Store, FuncInstance, ModuleInstance.** 274 differential tests pass. Each crate (w1/w2/w3) has 29 source files. No execution engine or module instantiation logic exists yet — the structs are defined but nothing wires a decoded Module into a live runtime.
 
 ### Completed Iterations
 
@@ -28,17 +28,19 @@
 | 12 | Trap enum (11 variants + Other) + Memory struct (page-based linear memory with typed LE read/write, grow, OOB traps) | `trap.rs`, `memory.rs` | 223 |
 | 13 | Table struct (runtime table instance: Option<u32> elements, bounds-checked get/set, grow, OOB/uninitialized traps) | `table.rs` | 234 |
 | 14 | GlobalInstance struct (Value + mutability flag, get/set with immutability guard & type mismatch trap) | `global.rs` | 247 |
+| 15 | Store (memories/tables/globals vecs + add/get accessors), FuncInstance (Local/Host enum with type_index), ModuleInstance (addr indirection vecs, export_map, find_export) | `store.rs`, `func_instance.rs`, `module_instance.rs` | 274 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 26 source files in `src/`:
+Each crate has 29 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
 - **Section decoders** (12): `decode_type.rs`, `decode_import.rs`, `decode_function.rs`, `decode_table.rs`, `decode_memory.rs`, `decode_global.rs`, `decode_export.rs`, `decode_start.rs`, `decode_element.rs`, `decode_code.rs`, `decode_data.rs`, `decode_init_expr.rs`
 - **Instruction parsing**: `instruction.rs`
 - **Module integration**: `module.rs`
-- **Runtime**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
+- **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
+- **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
@@ -49,9 +51,12 @@ Each crate has 26 source files in `src/`:
 - `Instruction`: ~170 variants covering all MVP opcodes with typed immediates
 - `InitExpr`: I32Const, I64Const, F32Const, F64Const, GetGlobal
 - `Trap`: Unreachable, IntegerOverflow, IntegerDivideByZero, InvalidConversionToInteger, UndefinedElement, UninitializedElement, IndirectCallTypeMismatch, MemoryAccessOutOfBounds, UndefinedMemory, CallStackExhausted, Other(String)
-- `Memory`: page-based linear memory (64 KiB pages), with `new()`, `page_count()`, `grow()`, `read_bytes()`, `write_bytes()`, typed LE readers/writers (u8/i8/u16/i16/u32/i32/u64/i64/f32/f64)
-- `Table`: runtime table with `new()`, `size()`, `get()`, `set()`, `grow()`, OOB traps via UndefinedElement, uninitialized traps via UninitializedElement
+- `Memory`: page-based linear memory (64 KiB pages), with `new()`, `page_count()`, `grow()`, `read_bytes()`, `write_bytes()`, typed LE readers/writers
+- `Table`: runtime table with `new()`, `size()`, `get()`, `set()`, `grow()`, OOB traps
 - `GlobalInstance`: runtime global variable with `new()`, `get()`, `set()` (immutability guard + type mismatch trap), `is_mutable()`, `value_type()`
+- `Store`: runtime container with `Vec<Memory>`, `Vec<Table>`, `Vec<GlobalInstance>`; `add_memory/table/global()` returning indices; `memory/table/global()` and `_mut()` accessors. Note: does NOT yet hold `Vec<FuncInstance>`
+- `FuncInstance`: enum with `Local { type_idx, module_idx, code: Vec<Instruction> }` and `Host { type_idx, name }`; `type_index()` accessor
+- `ModuleInstance`: holds `types: Vec<FuncType>`, `func_addrs/table_addrs/memory_addrs/global_addrs: Vec<u32>`, `export_map: Vec<(String, ExternalKind, u32)>`, `start_func: Option<u32>`; add/lookup methods, `find_export()`
 
 ## Full MVP Scope Checklist
 
@@ -69,10 +74,12 @@ Each crate has 26 source files in `src/`:
 - [x] **Linear memory**: page-based (64 KiB pages), grow, OOB traps, typed LE read/write
 - [x] **Table**: Vec<Option<u32>> of function indices, bounds-checked get/set, grow, OOB traps
 - [x] **Global instance**: runtime global variable (Value + mutability, get/set with immutability guard)
+- [x] **Store**: runtime container for memories, tables, globals with index-based alloc/access
+- [x] **FuncInstance**: Local (wasm) and Host enum variants with type_index
+- [x] **ModuleInstance**: address indirection into Store, export lookup
 
 ### Execution Engine (NOT STARTED)
-- [ ] **Store + ModuleInstance + FuncInstance**: runtime store holding memories, tables, globals, functions; ModuleInstance tying a decoded Module to its runtime instances; FuncInstance pairing a function body with its owning module's types
-- [ ] **Module instantiation**: resolve imports, evaluate global init exprs, copy data/element segments into memory/table, call start function
+- [ ] **Module instantiation**: take a decoded Module + Store, allocate runtime instances (memories, tables, globals, functions), evaluate global init exprs, copy data segments into memory, copy element segments into table, wire up exports, populate ModuleInstance — no imports or start function call yet
 - [ ] **Value stack + call frames**: operand stack, locals, call/return
 - [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
 - [ ] **Integer arithmetic**: i32/i64 add/sub/mul/div/rem/and/or/xor/shl/shr/rotl/rotr/clz/ctz/popcnt/eqz
@@ -96,86 +103,27 @@ Each crate has 26 source files in `src/`:
 
 ## Next Task
 
-**Iteration 15 — Store, ModuleInstance, and FuncInstance structs**
+**Iteration 16 — Module instantiation (no imports, no start call)**
 
-Now that all four individual runtime data structures (Trap, Memory, Table, GlobalInstance) exist, the next step is to define the **runtime store** and **module instance** types that compose them. This is the bridge between the decoded `Module` and the execution engine — no instructions can be executed until there is a `ModuleInstance` holding the runtime state.
+The bridge between the decoded `Module` and a live runtime. Given a decoded `Module` and a `&mut Store`, produce a `ModuleInstance` with all runtime instances allocated.
 
 ### What to build
 
-- **`Store`**: The top-level runtime state container. Holds `Vec<Memory>`, `Vec<Table>`, `Vec<GlobalInstance>`, and `Vec<FuncInstance>`. Provides allocation methods (`alloc_memory`, `alloc_table`, `alloc_global`, `alloc_func`) that push an instance and return its index.
-- **`FuncInstance`**: Represents a callable function at runtime. Holds a reference to its `FuncType` (signature), the index of its owning module instance, and its `FunctionBody` (locals + code bytes). Distinguished from host/imported functions (which can be a separate variant or handled later).
-- **`ModuleInstance`**: The instantiated view of a decoded `Module`. Holds index vectors into the Store: `func_addrs: Vec<u32>`, `table_addrs: Vec<u32>`, `mem_addrs: Vec<u32>`, `global_addrs: Vec<u32>`, plus the module's `types: Vec<FuncType>` and `exports`.
+Add an `instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance, Trap>` function (new file `instantiate.rs` per crate) that:
 
-### New file per crate (w1, w2, w3)
-
-- `store.rs` — Store, FuncInstance, ModuleInstance
+1. **Add FuncInstance to Store** (prerequisite): add `funcs: Vec<FuncInstance>` to Store with `add_func()` / `func()` / `func_mut()` accessors, mirroring the existing memory/table/global pattern.
+2. **Allocate functions**: for each code body in `module.code`, create a `FuncInstance::Local` with the corresponding type index from `module.functions[i]` and parsed instructions, add to Store.
+3. **Allocate memories**: for each memory type in `module.memories`, create `Memory::new(min, max)` and `store.add_memory()`.
+4. **Allocate tables**: for each table type in `module.tables`, create `Table::new(min, max)` and `store.add_table()`.
+5. **Allocate globals**: for each `GlobalEntry` in `module.globals`, evaluate its `InitExpr` to get the initial `Value` (only const ops — I32Const/I64Const/F32Const/F64Const), create `GlobalInstance::new(value, mutable)`, and `store.add_global()`.
+6. **Copy data segments**: for each `DataSegment`, evaluate its offset `InitExpr` to get an i32 offset, then write bytes into the appropriate memory.
+7. **Copy element segments**: for each `ElementSegment`, evaluate its offset `InitExpr` to get an i32 offset, then set table entries for each function index.
+8. **Wire exports**: copy `module.exports` into `ModuleInstance.export_map`.
+9. **Record start**: copy `module.start` into `ModuleInstance.start_func` (but do NOT execute it).
 
 ### Scope constraints
 
-- No instantiation logic yet (that's iteration 16) — just the struct definitions, constructors, and accessors.
-- Tests: construct a Store, allocate memories/tables/globals/functions, read them back via ModuleInstance index indirection. ~10-15 differential tests.
-
-### Design
-
-```rust
-use crate::values::Value;
-use crate::types::ValueType;
-use crate::trap::Trap;
-
-/// A runtime global variable instance.
-pub struct GlobalInstance {
-    value: Value,
-    mutable: bool,
-}
-
-impl GlobalInstance {
-    /// Create a new global with the given initial value and mutability.
-    pub fn new(value: Value, mutable: bool) -> Self;
-
-    /// Get the current value.
-    pub fn get(&self) -> Value;
-
-    /// Set the value. Returns Err if the global is immutable or type mismatches.
-    pub fn set(&mut self, value: Value) -> Result<(), Trap>;
-
-    /// Whether this global is mutable.
-    pub fn is_mutable(&self) -> bool;
-
-    /// The value type of this global.
-    pub fn value_type(&self) -> ValueType;
-}
-```
-
-### Behavior
-
-- `GlobalInstance::new(value, mutable)`: stores value and mutability flag.
-- `GlobalInstance::get()`: returns the current value.
-- `GlobalInstance::set(value)`: if immutable, return `Err(Trap::Other("immutable global".into()))`. If value's type doesn't match the global's type, return `Err(Trap::Other("type mismatch".into()))`. Otherwise update value.
-- `GlobalInstance::is_mutable()`: returns the mutability flag.
-- `GlobalInstance::value_type()`: returns `self.value.value_type()`.
-
-### Differential test plan (~8–10 new tests in `test_global_instance.rs`)
-
-**Creation & get:**
-- Create i32 mutable global with value 42 → get returns I32(42)
-- Create i64 immutable global → get returns correct value
-- Create f32/f64 globals → get returns correct values
-
-**Set:**
-- Set mutable i32 global to new value → get returns new value
-- Set immutable global → Err(Trap)
-- Set mutable global with wrong type → Err(Trap)
-
-**Mutability & type queries:**
-- is_mutable() returns true/false correctly
-- value_type() returns correct type for each variant
-
-### Complexity
-
-Very small increment. GlobalInstance is ~30–50 lines per crate, tests ~80–120 lines. Zero risk. Completes the standalone runtime data structures before Store/ModuleInstance composition.
-
-### Why GlobalInstance next?
-
-1. It's the last standalone runtime data structure needed before Store/ModuleInstance.
-2. Memory and Table are done; GlobalInstance completes the trio of runtime instances that a Store holds.
-3. Building blocks first, composition second — Store/ModuleInstance can then reference all three.
+- No import resolution (modules with imports return an error).
+- No start function execution (just record it).
+- Init expression evaluation limited to const ops (I32Const, I64Const, F32Const, F64Const). GetGlobal deferred.
+- ~15–20 new differential tests: instantiate minimal modules, verify memories/tables/globals/data/elements are correctly populated in the Store.

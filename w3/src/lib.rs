@@ -28,3 +28,4 @@ pub mod global;
 pub mod store;
 pub mod func_instance;
 pub mod module_instance;
+pub mod instantiate;
