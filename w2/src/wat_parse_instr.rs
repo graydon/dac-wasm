@@ -93,7 +93,7 @@ fn mem_op(kw: &str) -> Option<fn(MemArg) -> Instruction> {
 }
 
 /// Parse one instruction, returning it and the number of tokens consumed.
-pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &mut NameContext) -> Result<(Instruction, usize), DecodeError> {
     let kw = match kw_at(tokens, 0) {
         Some(k) => k,
         None => return Err(err("expected instruction keyword")),
@@ -101,12 +101,23 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
 
     match kw {
         "block" | "loop" | "if" => {
-            let (bt, n) = parse_block_type(&tokens[1..]);
+            let mut offset = 1;
+            let label = if let Some(Token::Id(name)) = tokens.get(offset) {
+                offset += 1;
+                Some(name.as_str())
+            } else {
+                None
+            };
+            names.push_label(label);
+            let (bt, n) = parse_block_type(&tokens[offset..]);
             let i = match kw { "block" => Instruction::Block(bt), "loop" => Instruction::Loop(bt), _ => Instruction::If(bt) };
-            return Ok((i, 1 + n));
+            return Ok((i, offset + n));
         }
         "else" => return Ok((Instruction::Else, 1)),
-        "end" => return Ok((Instruction::End, 1)),
+        "end" => {
+            names.pop_label();
+            return Ok((Instruction::End, 1));
+        }
         _ => {}
     }
 
@@ -121,8 +132,22 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
     }
 
     match kw {
-        "br" => return Ok((Instruction::Br(read_u32(&tokens[1..])?), 2)),
-        "br_if" => return Ok((Instruction::BrIf(read_u32(&tokens[1..])?), 2)),
+        "br" => {
+            let idx = match tokens.get(1) {
+                Some(Token::Id(name)) => names.resolve_label(name)
+                    .ok_or_else(|| err(&format!("unresolved label: {}", name)))?,
+                _ => read_u32(&tokens[1..])?,
+            };
+            return Ok((Instruction::Br(idx), 2));
+        }
+        "br_if" => {
+            let idx = match tokens.get(1) {
+                Some(Token::Id(name)) => names.resolve_label(name)
+                    .ok_or_else(|| err(&format!("unresolved label: {}", name)))?,
+                _ => read_u32(&tokens[1..])?,
+            };
+            return Ok((Instruction::BrIf(idx), 2));
+        }
         "call" => return Ok((Instruction::Call(resolve_index(&tokens[1..], Namespace::Func, names)?), 2)),
         "call_indirect" => {
             if matches!((tokens.get(1), tokens.get(2)),
@@ -143,9 +168,20 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
     if kw == "br_table" {
         let mut pos = 1;
         let mut labels = Vec::new();
-        while let Some(Token::UnsignedInt(v)) = tokens.get(pos) {
-            labels.push(*v as u32);
-            pos += 1;
+        loop {
+            match tokens.get(pos) {
+                Some(Token::UnsignedInt(v)) => {
+                    labels.push(*v as u32);
+                    pos += 1;
+                }
+                Some(Token::Id(name)) => {
+                    let idx = names.resolve_label(name)
+                        .ok_or_else(|| err(&format!("unresolved label: {}", name)))?;
+                    labels.push(idx);
+                    pos += 1;
+                }
+                _ => break,
+            }
         }
         if labels.is_empty() {
             return Err(err("br_table requires at least one label"));
@@ -186,7 +222,7 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
 
 /// Parse zero or more instructions, stopping at end-of-slice or RParen.
 /// Handles both flat keyword instructions and folded `(op ...)` s-expressions.
-pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 0;
     let mut out = Vec::new();
     while pos < tokens.len() {

@@ -107,7 +107,7 @@ fn parse_memarg(tokens: &[Token], kw: &str) -> (MemArg, usize) {
 
 /// Parse a single instruction from the start of `tokens`.
 /// Returns the instruction and number of tokens consumed.
-pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &mut NameContext) -> Result<(Instruction, usize), DecodeError> {
     let kw = match tokens.first() {
         Some(Token::Keyword(k)) => k.as_str(),
         _ => return Err(err("expected instruction keyword")),
@@ -116,16 +116,25 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
     // Block instructions
     match kw {
         "block" | "loop" | "if" => {
-            let (bt, bt_n) = parse_block_type(&tokens[1..]);
+            let (label, skip_label) = if let Some(Token::Id(id)) = tokens.get(1) {
+                (Some(id.clone()), 1)
+            } else {
+                (None, 0)
+            };
+            names.push_label(label.as_deref());
+            let (bt, bt_n) = parse_block_type(&tokens[1 + skip_label..]);
             let instr = match kw {
                 "block" => Instruction::Block(bt),
                 "loop" => Instruction::Loop(bt),
                 _ => Instruction::If(bt),
             };
-            return Ok((instr, 1 + bt_n));
+            return Ok((instr, 1 + skip_label + bt_n));
         }
         "else" => return Ok((Instruction::Else, 1)),
-        "end" => return Ok((Instruction::End, 1)),
+        "end" => {
+            names.pop_label();
+            return Ok((Instruction::End, 1));
+        }
         _ => {}
     }
 
@@ -204,15 +213,24 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
             let idx = match tokens.get(1) {
                 Some(Token::UnsignedInt(n)) => *n as u32,
                 Some(Token::Id(id)) => {
-                    let ns = match kw {
-                        "call" => Namespace::Func,
-                        "local.get" | "get_local" | "local.set" | "set_local"
-                        | "local.tee" | "tee_local" => Namespace::Local,
-                        "global.get" | "get_global" | "global.set" | "set_global" => Namespace::Global,
-                        _ => Namespace::Func,
-                    };
-                    names.resolve(ns, id)
-                        .ok_or_else(|| err(&format!("unresolved name: {id}")))?                }
+                    match kw {
+                        "br" | "br_if" => {
+                            names.resolve_label(id)
+                                .ok_or_else(|| err(&format!("unresolved label: {id}")))?
+                        }
+                        _ => {
+                            let ns = match kw {
+                                "call" => Namespace::Func,
+                                "local.get" | "get_local" | "local.set" | "set_local"
+                                | "local.tee" | "tee_local" => Namespace::Local,
+                                "global.get" | "get_global" | "global.set" | "set_global" => Namespace::Global,
+                                _ => Namespace::Func,
+                            };
+                            names.resolve(ns, id)
+                                .ok_or_else(|| err(&format!("unresolved name: {id}")))?
+                        }
+                    }
+                }
                 _ => return Err(err("expected u32 index or $name after instruction")),
             };
             let instr = match kw {
@@ -236,9 +254,20 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
     if kw == "br_table" {
         let mut vals = Vec::new();
         let mut pos = 1;
-        while let Some(Token::UnsignedInt(n)) = tokens.get(pos) {
-            vals.push(*n as u32);
-            pos += 1;
+        loop {
+            match tokens.get(pos) {
+                Some(Token::UnsignedInt(n)) => {
+                    vals.push(*n as u32);
+                    pos += 1;
+                }
+                Some(Token::Id(id)) => {
+                    let idx = names.resolve_label(id)
+                        .ok_or_else(|| err(&format!("unresolved label: {id}")))?;
+                    vals.push(idx);
+                    pos += 1;
+                }
+                _ => break,
+            }
         }
         if vals.is_empty() {
             return Err(err("br_table: expected at least one label"));
@@ -258,7 +287,7 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
 /// Parse as many instructions as possible from `tokens`.
 /// Stops at end-of-slice or a non-instruction token (e.g. RParen).
 /// Handles both flat instructions and folded s-expressions.
-pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     use crate::wat_parse_fold::parse_folded;
     let mut result = Vec::new();
     let mut pos = 0;

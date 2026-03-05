@@ -9,7 +9,7 @@ fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
 
 /// Parse a folded s-expression starting at `tokens[0]` which must be LParen.
 /// Returns (flattened instructions, tokens consumed including the outer parens).
-pub fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_folded(tokens: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     debug_assert!(matches!(tokens.first(), Some(Token::LParen)));
     if tokens.len() < 3 {
         return Err(err("incomplete folded expression"));
@@ -30,7 +30,7 @@ pub fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instru
 /// Generic folded: `(op arg_tokens... sub_exprs... )`
 /// Dispatch the keyword to get the head instruction (may consume immediate tokens),
 /// then recursively flatten any remaining sub-expressions, and append head last.
-fn parse_folded_plain(kw: &str, inner: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_plain(kw: &str, inner: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     // First, dispatch keyword + its immediate arguments (indexes, constants, memargs)
     let (head_instr, head_extra) = dispatch_kw(kw, inner, names)?;
     // head_extra = number of tokens consumed from `inner` for immediates
@@ -58,8 +58,14 @@ fn parse_folded_plain(kw: &str, inner: &[Token], names: &NameContext) -> Result<
 
 /// `(block (result vt)? body...) ` → Block(bt), body_instrs..., End
 /// `(loop  (result vt)? body...) ` → Loop(bt),  body_instrs..., End
-fn parse_folded_block(inner: &[Token], is_loop: bool, names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_block(inner: &[Token], is_loop: bool, names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 0;
+    // Optional label $id
+    let label = if let Some(Token::Id(name)) = inner.first() {
+        pos += 1;
+        Some(name.as_str())
+    } else { None };
+    names.push_label(label);
     let (bt, btc) = parse_block_type(&inner[pos..]);
     pos += btc;
     let head = if is_loop { Instruction::Loop(bt) } else { Instruction::Block(bt) };
@@ -69,6 +75,7 @@ fn parse_folded_block(inner: &[Token], is_loop: bool, names: &NameContext) -> Re
     pos += consumed;
     out.extend(body);
     out.push(Instruction::End);
+    names.pop_label();
     // Expect closing RParen
     if pos >= inner.len() || inner[pos] != Token::RParen {
         return Err(err("expected ')' closing block/loop"));
@@ -78,8 +85,14 @@ fn parse_folded_block(inner: &[Token], is_loop: bool, names: &NameContext) -> Re
 }
 
 /// `(if (result vt)? <folded_cond> (then body...) (else body...)? )`
-fn parse_folded_if(inner: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_if(inner: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 0;
+    // Optional label $id
+    let label = if let Some(Token::Id(name)) = inner.first() {
+        pos += 1;
+        Some(name.as_str())
+    } else { None };
+    names.push_label(label);
     let (bt, btc) = parse_block_type(&inner[pos..]);
     pos += btc;
 
@@ -130,6 +143,7 @@ fn parse_folded_if(inner: &[Token], names: &NameContext) -> Result<(Vec<Instruct
     }
 
     out.push(Instruction::End);
+    names.pop_label();
 
     // Expect closing RParen of (if ...)
     if pos >= inner.len() || inner[pos] != Token::RParen {

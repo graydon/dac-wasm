@@ -18,6 +18,7 @@ pub struct NameContext {
     memories: HashMap<String, u32>,
     tables: HashMap<String, u32>,
     locals: HashMap<String, u32>,
+    label_stack: Vec<Option<String>>,
 }
 
 impl NameContext {
@@ -33,6 +34,26 @@ impl NameContext {
 
     pub fn clear_locals(&mut self) {
         self.locals.clear();
+    }
+
+    pub fn push_label(&mut self, name: Option<&str>) {
+        self.label_stack.push(name.map(|s| s.to_string()));
+    }
+
+    pub fn pop_label(&mut self) {
+        self.label_stack.pop();
+    }
+
+    /// Search from TOS downward. Depth 0 = innermost (top of stack).
+    pub fn resolve_label(&self, name: &str) -> Option<u32> {
+        for (i, entry) in self.label_stack.iter().rev().enumerate() {
+            if let Some(label) = entry {
+                if label == name {
+                    return Some(i as u32);
+                }
+            }
+        }
+        None
     }
 
     fn map_mut(&mut self, ns: Namespace) -> &mut HashMap<String, u32> {

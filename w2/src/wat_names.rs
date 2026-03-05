@@ -17,6 +17,7 @@ pub enum Namespace {
 #[derive(Debug, Default)]
 pub struct NameContext {
     maps: HashMap<Namespace, HashMap<String, u32>>,
+    labels: Vec<Option<String>>,
 }
 
 impl NameContext {
@@ -39,5 +40,27 @@ impl NameContext {
         if let Some(m) = self.maps.get_mut(&ns) {
             m.clear();
         }
+    }
+
+    /// Push a label when entering a block/loop/if scope.
+    pub fn push_label(&mut self, name: Option<&str>) {
+        self.labels.push(name.map(|s| s.to_string()));
+    }
+
+    /// Pop a label when leaving a block scope.
+    pub fn pop_label(&mut self) {
+        self.labels.pop();
+    }
+
+    /// Resolve a label name to a depth index (0 = innermost).
+    pub fn resolve_label(&self, name: &str) -> Option<u32> {
+        for (i, label) in self.labels.iter().rev().enumerate() {
+            if let Some(ref l) = label {
+                if l == name {
+                    return Some(i as u32);
+                }
+            }
+        }
+        None
     }
 }

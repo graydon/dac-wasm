@@ -7,7 +7,7 @@ use crate::wat_parse_instr_num::keyword_to_instruction;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
 
-pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &mut NameContext) -> Result<(Instruction, usize), DecodeError> {
     if tokens.is_empty() { return Err(err("expected instruction, got end of tokens")); }
     match &tokens[0] {
         Token::Keyword(kw) => dispatch_total(kw, &tokens[1..], names),
@@ -15,7 +15,7 @@ pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instr
     }
 }
 
-pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < tokens.len() {
@@ -112,14 +112,14 @@ fn next_u32(rest: &[Token]) -> Result<u32, DecodeError> {
 
 /// Public dispatch for folded expressions: returns (Instruction, tokens_consumed_from_rest)
 /// where the count does NOT include the keyword itself.
-pub fn dispatch_kw(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+pub fn dispatch_kw(kw: &str, rest: &[Token], names: &mut NameContext) -> Result<(Instruction, usize), DecodeError> {
     let (inst, total) = dispatch_total(kw, rest, names)?;
     Ok((inst, total - 1))
 }
 
 /// Internal dispatch: `kw` is the keyword text, `rest` is tokens after it.
 /// Returns (Instruction, total_tokens_consumed) where total INCLUDES the keyword.
-fn dispatch_total(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+fn dispatch_total(kw: &str, rest: &[Token], names: &mut NameContext) -> Result<(Instruction, usize), DecodeError> {
     // A. simple keyword ops (numeric/cmp/conv)
     if let Some(inst) = keyword_to_instruction(kw) { return Ok((inst, 1)); }
 
@@ -131,8 +131,22 @@ fn dispatch_total(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Inst
 
     // B. keyword + u32 index
     match kw {
-        "br" => return Ok((Instruction::Br(next_u32(rest)?), 2)),
-        "br_if" => return Ok((Instruction::BrIf(next_u32(rest)?), 2)),
+        "br" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve_label(name)
+                    .ok_or_else(|| err(&format!("unresolved label {}", name)))?;
+                return Ok((Instruction::Br(idx), 2));
+            }
+            return Ok((Instruction::Br(next_u32(rest)?), 2));
+        }
+        "br_if" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve_label(name)
+                    .ok_or_else(|| err(&format!("unresolved label {}", name)))?;
+                return Ok((Instruction::BrIf(idx), 2));
+            }
+            return Ok((Instruction::BrIf(next_u32(rest)?), 2));
+        }
         "call" => {
             if let Some(Token::Id(name)) = rest.first() {
                 let idx = names.resolve(Namespace::Funcs, name)
@@ -205,6 +219,12 @@ fn dispatch_total(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Inst
         for tok in rest.iter() {
             match tok {
                 Token::UnsignedInt(n) => { vals.push(*n as u32); eaten += 1; }
+                Token::Id(name) => {
+                    let idx = names.resolve_label(name)
+                        .ok_or_else(|| err(&format!("unresolved label {}", name)))?;
+                    vals.push(idx);
+                    eaten += 1;
+                }
                 _ => break,
             }
         }
@@ -238,11 +258,38 @@ fn dispatch_total(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Inst
 
     // F. block/loop/if/else/end
     match kw {
-        "block" => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::Block(bt), 1 + c)); }
-        "loop"  => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::Loop(bt), 1 + c)); }
-        "if"    => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::If(bt), 1 + c)); }
+        "block" => {
+            let mut skip = 0;
+            let label = if let Some(Token::Id(name)) = rest.first() {
+                skip = 1;
+                Some(name.as_str())
+            } else { None };
+            names.push_label(label);
+            let (bt, c) = parse_block_type(&rest[skip..]);
+            return Ok((Instruction::Block(bt), 1 + skip + c));
+        }
+        "loop" => {
+            let mut skip = 0;
+            let label = if let Some(Token::Id(name)) = rest.first() {
+                skip = 1;
+                Some(name.as_str())
+            } else { None };
+            names.push_label(label);
+            let (bt, c) = parse_block_type(&rest[skip..]);
+            return Ok((Instruction::Loop(bt), 1 + skip + c));
+        }
+        "if" => {
+            let mut skip = 0;
+            let label = if let Some(Token::Id(name)) = rest.first() {
+                skip = 1;
+                Some(name.as_str())
+            } else { None };
+            names.push_label(label);
+            let (bt, c) = parse_block_type(&rest[skip..]);
+            return Ok((Instruction::If(bt), 1 + skip + c));
+        }
         "else"  => return Ok((Instruction::Else, 1)),
-        "end"   => return Ok((Instruction::End, 1)),
+        "end"   => { names.pop_label(); return Ok((Instruction::End, 1)); }
         _ => {}
     }
 

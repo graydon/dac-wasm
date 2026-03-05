@@ -17,7 +17,7 @@ fn expect_rparen(tokens: &[Token], pos: usize) -> Result<(), DecodeError> {
 
 /// Parse one folded s-expression `(op ...)`.
 /// `tokens[0]` must be `LParen`.
-pub(crate) fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub(crate) fn parse_folded(tokens: &[Token], names: &mut NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let kw = match tokens.get(1) {
         Some(Token::Keyword(k)) => k.clone(),
         _ => return Err(err("expected keyword after '('")),
@@ -26,12 +26,21 @@ pub(crate) fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec
 
     match kw.as_str() {
         "block" | "loop" => {
+            let label = if let Some(Token::Id(id)) = tokens.get(pos) {
+                let name = id.clone();
+                pos += 1;
+                Some(name)
+            } else {
+                None
+            };
+            names.push_label(label.as_deref());
             let (bt, bn) = parse_block_type(&tokens[pos..]);
             pos += bn;
             let (body, body_n) = parse_instructions(&tokens[pos..], names)?;
             pos += body_n;
             expect_rparen(tokens, pos)?;
             pos += 1;
+            names.pop_label();
             let hdr = if kw == "block" {
                 Instruction::Block(bt)
             } else {
@@ -43,6 +52,14 @@ pub(crate) fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec
             Ok((out, pos))
         }
         "if" => {
+            let label = if let Some(Token::Id(id)) = tokens.get(pos) {
+                let name = id.clone();
+                pos += 1;
+                Some(name)
+            } else {
+                None
+            };
+            names.push_label(label.as_deref());
             let (bt, bn) = parse_block_type(&tokens[pos..]);
             pos += bn;
             // condition: folded sub-expressions before (then ...)
@@ -84,6 +101,7 @@ pub(crate) fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec
             }
             expect_rparen(tokens, pos)?;
             pos += 1;
+            names.pop_label();
             let mut out = cond;
             out.push(Instruction::If(bt));
             out.extend(then_body);
