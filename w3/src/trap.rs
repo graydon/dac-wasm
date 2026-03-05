@@ -19,14 +19,14 @@ pub enum Trap {
 impl fmt::Display for Trap {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Trap::Unreachable => write!(f, "unreachable instruction hit"),
+            Trap::Unreachable => write!(f, "unreachable instruction executed"),
             Trap::IntegerOverflow => write!(f, "integer overflow"),
             Trap::IntegerDivideByZero => write!(f, "integer divide by zero"),
             Trap::InvalidConversionToInteger => write!(f, "invalid conversion to integer"),
             Trap::UndefinedElement => write!(f, "undefined element"),
             Trap::UninitializedElement => write!(f, "uninitialized element"),
             Trap::IndirectCallTypeMismatch => write!(f, "indirect call type mismatch"),
-            Trap::MemoryAccessOutOfBounds => write!(f, "memory access out of bounds"),
+            Trap::MemoryAccessOutOfBounds => write!(f, "out of bounds memory access"),
             Trap::UndefinedMemory => write!(f, "undefined memory"),
             Trap::CallStackExhausted => write!(f, "call stack exhausted"),
             Trap::Other(msg) => write!(f, "{}", msg),

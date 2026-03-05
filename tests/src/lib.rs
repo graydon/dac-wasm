@@ -44,3 +44,7 @@ mod test_decode_data;
 mod test_instruction;
 #[cfg(test)]
 mod test_module;
+#[cfg(test)]
+mod test_trap;
+#[cfg(test)]
+mod test_memory;
