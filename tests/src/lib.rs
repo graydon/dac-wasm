@@ -16,3 +16,5 @@ mod test_leb128;
 mod test_module_header;
 #[cfg(test)]
 mod test_sections;
+#[cfg(test)]
+mod test_decode_type;
