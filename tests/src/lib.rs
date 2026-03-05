@@ -115,6 +115,8 @@ mod test_wat_labels;
 #[cfg(test)]
 mod test_wat_inline_export;
 #[cfg(test)]
+mod test_wat_elem;
+#[cfg(test)]
 mod test_wat_data;
 #[cfg(test)]
 mod test_wat_stress;
