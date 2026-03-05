@@ -40,7 +40,7 @@ pub fn decode_limits(reader: &mut BinaryReader) -> Result<Limits, DecodeError> {
 pub fn decode_table_type(reader: &mut BinaryReader) -> Result<TableType, DecodeError> {
     let elem_byte = reader.read_varuint7()?;
     let element_type = ElemType::from_byte(elem_byte)
-        .ok_or(DecodeError::InvalidValueType(elem_byte))?;
+        .ok_or_else(|| DecodeError::Other(format!("invalid elem_type: 0x{:02x}", elem_byte)))?;
     let limits = decode_limits(reader)?;
     Ok(TableType {
         element_type,

@@ -22,3 +22,11 @@ mod test_decode_type;
 mod test_decode_function;
 #[cfg(test)]
 mod test_decode_import;
+#[cfg(test)]
+mod test_decode_table;
+#[cfg(test)]
+mod test_decode_memory;
+#[cfg(test)]
+mod test_decode_export;
+#[cfg(test)]
+mod test_decode_start;

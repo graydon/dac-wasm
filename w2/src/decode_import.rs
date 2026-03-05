@@ -26,9 +26,9 @@ pub fn read_string(reader: &mut BinaryReader) -> Result<String, DecodeError> {
 
 /// Decode resizable limits: flags varuint1, min varuint32, optional max varuint32.
 pub fn decode_limits(reader: &mut BinaryReader) -> Result<Limits, DecodeError> {
-    let flags = reader.read_varuint7()?;
+    let has_max = reader.read_varuint1()?;
     let min = reader.read_varuint32()?;
-    let max = if flags & 0x01 != 0 {
+    let max = if has_max {
         Some(reader.read_varuint32()?)
     } else {
         None
@@ -41,7 +41,7 @@ pub fn decode_table_type(reader: &mut BinaryReader) -> Result<TableType, DecodeE
     let elem_byte = reader.read_varuint7()?;
     if elem_byte != 0x70 {
         return Err(DecodeError::Other(format!(
-            "invalid table element type: 0x{:02x}",
+            "invalid elem_type: 0x{:02x}",
             elem_byte
         )));
     }
