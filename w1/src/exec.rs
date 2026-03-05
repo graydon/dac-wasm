@@ -159,162 +159,18 @@ impl Vm {
                     }
                 }
 
-                Instruction::GetLocal(idx) => {
-                    let frame = self.frames.last().unwrap();
-                    let val = frame
-                        .locals
-                        .get(idx as usize)
-                        .ok_or_else(|| Trap::Other("local index out of bounds".into()))?
-                        .clone();
-                    self.stack.push(val);
-                }
-
-                Instruction::SetLocal(idx) => {
-                    let val = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on set_local".into()))?;
-                    let frame = self.frames.last_mut().unwrap();
-                    if (idx as usize) >= frame.locals.len() {
-                        return Err(Trap::Other("local index out of bounds".into()));
-                    }
-                    frame.locals[idx as usize] = val;
-                }
-
-                Instruction::TeeLocal(idx) => {
-                    let val = self
-                        .stack
-                        .last()
-                        .ok_or_else(|| Trap::Other("stack underflow on tee_local".into()))?
-                        .clone();
-                    let frame = self.frames.last_mut().unwrap();
-                    if (idx as usize) >= frame.locals.len() {
-                        return Err(Trap::Other("local index out of bounds".into()));
-                    }
-                    frame.locals[idx as usize] = val;
-                }
-
-                Instruction::GetGlobal(idx) => {
-                    let frame = self.frames.last().unwrap();
-                    let module = &self.modules[frame.module_idx as usize];
-                    let addr = module
-                        .global_addr(idx)
-                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
-                    let val = self
-                        .store
-                        .global(addr)
-                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
-                        .get();
-                    self.stack.push(val);
-                }
-
-                Instruction::SetGlobal(idx) => {
-                    let val = self
-                        .stack
-                        .pop()
-                        .ok_or_else(|| Trap::Other("stack underflow on set_global".into()))?;
-                    let frame = self.frames.last().unwrap();
-                    let module = &self.modules[frame.module_idx as usize];
-                    let addr = module
-                        .global_addr(idx)
-                        .ok_or_else(|| Trap::Other("global index out of bounds".into()))?;
-                    self.store
-                        .global_mut(addr)
-                        .ok_or_else(|| Trap::Other("global addr out of bounds".into()))?
-                        .set(val)?;
-                }
-
-                Instruction::I32Eqz | Instruction::I32Eq | Instruction::I32Ne
-                | Instruction::I32LtS | Instruction::I32LtU
-                | Instruction::I32GtS | Instruction::I32GtU
-                | Instruction::I32LeS | Instruction::I32LeU
-                | Instruction::I32GeS | Instruction::I32GeU
-                | Instruction::I32Clz | Instruction::I32Ctz | Instruction::I32Popcnt
-                | Instruction::I32Add | Instruction::I32Sub | Instruction::I32Mul
-                | Instruction::I32DivS | Instruction::I32DivU
-                | Instruction::I32RemS | Instruction::I32RemU
-                | Instruction::I32And | Instruction::I32Or | Instruction::I32Xor
-                | Instruction::I32Shl | Instruction::I32ShrS | Instruction::I32ShrU
-                | Instruction::I32Rotl | Instruction::I32Rotr => {
-                    crate::exec_i32::exec_i32(&mut self.stack, &instr)?;
-                }
-
-                Instruction::I64Eqz | Instruction::I64Eq | Instruction::I64Ne
-                | Instruction::I64LtS | Instruction::I64LtU
-                | Instruction::I64GtS | Instruction::I64GtU
-                | Instruction::I64LeS | Instruction::I64LeU
-                | Instruction::I64GeS | Instruction::I64GeU
-                | Instruction::I64Clz | Instruction::I64Ctz | Instruction::I64Popcnt
-                | Instruction::I64Add | Instruction::I64Sub | Instruction::I64Mul
-                | Instruction::I64DivS | Instruction::I64DivU
-                | Instruction::I64RemS | Instruction::I64RemU
-                | Instruction::I64And | Instruction::I64Or | Instruction::I64Xor
-                | Instruction::I64Shl | Instruction::I64ShrS | Instruction::I64ShrU
-                | Instruction::I64Rotl | Instruction::I64Rotr => {
-                    crate::exec_i64::exec_i64(&mut self.stack, &instr)?;
-                }
-
-                Instruction::F32Abs | Instruction::F32Neg
-                | Instruction::F32Ceil | Instruction::F32Floor
-                | Instruction::F32Trunc | Instruction::F32Nearest | Instruction::F32Sqrt
-                | Instruction::F32Add | Instruction::F32Sub | Instruction::F32Mul
-                | Instruction::F32Div | Instruction::F32Min | Instruction::F32Max
-                | Instruction::F32Copysign
-                | Instruction::F32Eq | Instruction::F32Ne
-                | Instruction::F32Lt | Instruction::F32Gt
-                | Instruction::F32Le | Instruction::F32Ge => {
-                    crate::exec_f32::exec_f32(&mut self.stack, &instr)?;
-                }
-
-                Instruction::F64Abs | Instruction::F64Neg
-                | Instruction::F64Ceil | Instruction::F64Floor
-                | Instruction::F64Trunc | Instruction::F64Nearest | Instruction::F64Sqrt
-                | Instruction::F64Add | Instruction::F64Sub | Instruction::F64Mul
-                | Instruction::F64Div | Instruction::F64Min | Instruction::F64Max
-                | Instruction::F64Copysign
-                | Instruction::F64Eq | Instruction::F64Ne
-                | Instruction::F64Lt | Instruction::F64Gt
-                | Instruction::F64Le | Instruction::F64Ge => {
-                    crate::exec_f64::exec_f64(&mut self.stack, &instr)?;
-                }
-
-                Instruction::I32Load(_) | Instruction::I64Load(_)
-                | Instruction::F32Load(_) | Instruction::F64Load(_)
-                | Instruction::I32Load8S(_) | Instruction::I32Load8U(_)
-                | Instruction::I32Load16S(_) | Instruction::I32Load16U(_)
-                | Instruction::I64Load8S(_) | Instruction::I64Load8U(_)
-                | Instruction::I64Load16S(_) | Instruction::I64Load16U(_)
-                | Instruction::I64Load32S(_) | Instruction::I64Load32U(_)
-                | Instruction::I32Store(_) | Instruction::I64Store(_)
-                | Instruction::F32Store(_) | Instruction::F64Store(_)
-                | Instruction::I32Store8(_) | Instruction::I32Store16(_)
-                | Instruction::I64Store8(_) | Instruction::I64Store16(_)
-                | Instruction::I64Store32(_)
-                | Instruction::CurrentMemory | Instruction::GrowMemory => {
-                    crate::exec_mem::exec_mem(self, &instr)?;
-                }
-
-                Instruction::I32WrapI64
-                | Instruction::I64ExtendSI32 | Instruction::I64ExtendUI32
-                | Instruction::I32TruncSF32 | Instruction::I32TruncUF32
-                | Instruction::I32TruncSF64 | Instruction::I32TruncUF64
-                | Instruction::I64TruncSF32 | Instruction::I64TruncUF32
-                | Instruction::I64TruncSF64 | Instruction::I64TruncUF64
-                | Instruction::F32ConvertSI32 | Instruction::F32ConvertUI32
-                | Instruction::F32ConvertSI64 | Instruction::F32ConvertUI64
-                | Instruction::F64ConvertSI32 | Instruction::F64ConvertUI32
-                | Instruction::F64ConvertSI64 | Instruction::F64ConvertUI64
-                | Instruction::F32DemoteF64 | Instruction::F64PromoteF32
-                | Instruction::I32ReinterpretF32 | Instruction::I64ReinterpretF64
-                | Instruction::F32ReinterpretI32 | Instruction::F64ReinterpretI64 => {
-                    crate::exec_conv::exec_conv(&mut self.stack, &instr)?;
-                }
+                Instruction::GetLocal(idx) => self.exec_get_local(idx)?,
+                Instruction::SetLocal(idx) => self.exec_set_local(idx)?,
+                Instruction::TeeLocal(idx) => self.exec_tee_local(idx)?,
+                Instruction::GetGlobal(idx) => self.exec_get_global(idx)?,
+                Instruction::SetGlobal(idx) => self.exec_set_global(idx)?,
 
                 _ => {
-                    return Err(Trap::Other("unimplemented instruction".into()));
+                    if !crate::exec_dispatch::try_dispatch(self, &instr)? {
+                        return Err(Trap::Other("unimplemented instruction".into()));
+                    }
                 }
             }
         }
     }
-
 }

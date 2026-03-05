@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 47)
+## Current State (as of iteration 49)
 
-**553 differential tests pass across 47 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), exec.rs refactor (iter 46), and comprehensive stress tests (iter 47). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: optional validation and minor cleanup.
+**569 differential tests pass across 49 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including folded s-expressions (iter 44), name resolution (iter 45), exec.rs refactor (iter 46), comprehensive stress tests (iter 47), WAT label names for br/br_if/br_table (iter 48), and WAT inline export abbreviations (iter 49). The interpreter is functionally complete for the WebAssembly MVP. Remaining work: file splitting, optional validation, and minor cleanup.
 
 ## Project Structure
 
@@ -71,6 +71,8 @@
 | 45 | WAT name resolution ($name → index) | 541 |
 | 46 | Refactor: extract exec_call.rs from exec.rs | 541 |
 | 47 | WAT stress tests + start-function e2e | 553 |
+| 48 | WAT label names for br/br_if/br_table | 561 |
+| 49 | WAT inline export abbreviations | 569 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -116,6 +118,8 @@ Each crate has 46–48 source files in `src/`:
 - [x] **Folded init expressions** — e.g. `(global (mut i32) (i32.const 0))` (iter 44)
 - [x] Start function parsing (`(start N)` in module parser, tested in parse tests)
 - [x] **Named identifiers** (`$name` → numeric indices) — iter 45
+- [x] **Label names** (`br $label`, `br_if $label`, `br_table $label`) — iter 48
+- [x] **Inline exports** (`(func (export "name") ...)` for func/memory/table/global) — iter 49
 - [x] **Start function WAT execution test** — iter 47
 
 ### Multi-value Returns
@@ -128,14 +132,23 @@ Each crate has 46–48 source files in `src/`:
 
 | Gap | Impact | Effort | Notes |
 |-----|--------|--------|-------|
+| File splitting (6+ files over 300 lines) | **High** — PLAN.md requires ~200 lines per module | Medium | Refactor only, no new logic |
 | Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
-| WAT inline exports | **Low** — `(func (export "name") ...)` abbreviation | Small | Syntactic sugar only |
 | WAT multi-result blocks | **Low** — post-MVP extension | Medium | Runtime already supports N-ary results |
 
 ## Files Over Target
 
-### Must refactor (>400 lines, not declarative)
-None — all exec.rs files refactored in iter 46.
+### Must refactor (>300 lines, not declarative)
+| File | Lines | Action |
+|------|-------|--------|
+| w2/src/exec.rs | 395 | Split — extract dispatch helpers |
+| w3/src/exec.rs | 377 | Split — extract dispatch helpers |
+| w1/src/wat_parse_fields.rs | 355 | Split — extract inline-export/field helpers |
+| w3/src/wat_parse_instr.rs | 327 | Split — extract instruction groups |
+| w1/src/exec.rs | 320 | Split — extract dispatch helpers |
+| w3/src/wat_parse_fields.rs | 316 | Split — extract field helpers |
+| w1/src/wat_parse_instr.rs | 310 | Split — extract instruction groups |
+| w3/src/exec_control.rs | 307 | Split — extract branch helpers |
 
 ### Acceptable (declarative enums/tables)
 | File | Lines | Reason |
@@ -149,20 +162,12 @@ None — all exec.rs files refactored in iter 46.
 ### Borderline (>250 lines, monitor)
 | File | Lines |
 |------|-------|
-| w3/src/exec_control.rs | 307 |
 | w2/src/exec_control.rs | 295 |
 | w2/src/vm_link.rs | 285 |
-| w1/src/wat_parse_fields.rs | 280 |
 | w1/src/vm_link.rs | 280 |
 | w1/src/exec_control.rs | 279 |
-| w1/src/wat_parse_instr.rs | 260 |
-| w3/src/wat_parse_fields.rs | 258 |
 
-## Next Task: iter 48 — survey needed
+## Next Task: iter 50 — File splitting refactor
 
-Run survey to determine highest-value next task. Top candidates:
-- **Validation / type-checking** — large, low priority
-- **WAT inline exports** — syntactic sugar
-- **Additional edge-case stress tests** — further coverage
-- **WAT label names for br/br_if** — `br $label` support
+Split all non-declarative files over 300 lines to bring them under 200 lines per module.
 

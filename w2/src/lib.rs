@@ -31,6 +31,8 @@ pub mod module_instance;
 pub mod instantiate;
 pub mod exec;
 pub mod exec_call;
+pub mod exec_dispatch;
+pub mod exec_numeric;
 pub mod vm_link;
 pub mod exec_control;
 
