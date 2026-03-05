@@ -1,5 +1,6 @@
 /// Instantiation: turns a decoded Module into a live ModuleInstance + populated Store.
 
+use crate::decode_import::ImportKind;
 use crate::decode_init_expr::InitExpr;
 use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
@@ -24,8 +25,29 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 }
 
 /// Instantiate a decoded module, populating the store and returning a ModuleInstance.
-pub fn instantiate(module: &Module, store: &mut Store, module_idx: u32) -> Result<ModuleInstance, Trap> {
+/// `imports` provides pre-resolved store addresses for each function import, in order.
+pub fn instantiate(
+    module: &Module,
+    store: &mut Store,
+    module_idx: u32,
+    imports: &[u32],
+) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
+
+    // 0. Function imports — add imported func addrs before locally-defined ones
+    let mut import_idx = 0usize;
+    for entry in &module.imports {
+        match &entry.kind {
+            ImportKind::Function(_) => {
+                if import_idx >= imports.len() {
+                    return Err(Trap::Other("not enough import values provided".into()));
+                }
+                instance.add_func_addr(imports[import_idx]);
+                import_idx += 1;
+            }
+            _ => {} // Table/Memory/Global imports: skip for now
+        }
+    }
 
     // 1. Memories
     for mem_type in &module.memories {

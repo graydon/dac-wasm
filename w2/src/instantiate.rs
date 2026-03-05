@@ -1,5 +1,6 @@
 //! Module instantiation — turns a decoded Module into a live ModuleInstance + Store.
 
+use crate::decode_import::ImportKind;
 use crate::decode_init_expr::InitExpr;
 use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
@@ -25,8 +26,34 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 
 /// Instantiate a decoded Module, populating the Store with runtime instances
 /// and returning the resulting ModuleInstance.
-pub fn instantiate(module: &Module, store: &mut Store, module_idx: u32) -> Result<ModuleInstance, Trap> {
+///
+/// `imports` is a slice of Store function addresses, one per function import
+/// in `module.imports` (in order, skipping non-function imports).
+pub fn instantiate(
+    module: &Module,
+    store: &mut Store,
+    module_idx: u32,
+    imports: &[u32],
+) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
+
+    // 0. Resolve function imports — these come before locally-defined funcs.
+    let mut import_cursor: usize = 0;
+    for entry in &module.imports {
+        match &entry.kind {
+            ImportKind::Function(_type_idx) => {
+                if import_cursor >= imports.len() {
+                    return Err(Trap::Other("not enough import values for function imports".into()));
+                }
+                let func_addr = imports[import_cursor];
+                import_cursor += 1;
+                instance.add_func_addr(func_addr);
+            }
+            _ => {
+                // Table / Memory / Global imports not yet supported.
+            }
+        }
+    }
 
     // 1. Memories
     for mem_type in &module.memories {
@@ -51,6 +78,7 @@ pub fn instantiate(module: &Module, store: &mut Store, module_idx: u32) -> Resul
     }
 
     // 4. Functions — pair each code body with the matching type index
+    //    Local functions come after imported functions in func_addrs.
     for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions[i];
         let code = parse_instructions(&body.code)

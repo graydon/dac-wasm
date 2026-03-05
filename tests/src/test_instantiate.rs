@@ -93,9 +93,9 @@ fn test_instantiate_empty_module() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("empty instance", i1, i2, i3);
     compare_three!("empty store", s1, s2, s3);
 }
@@ -118,9 +118,9 @@ fn test_instantiate_one_memory() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("memory instance", i1, i2, i3);
     assert_eq!(i1.memory_addrs.len(), 1);
 }
@@ -143,9 +143,9 @@ fn test_instantiate_one_table() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("table instance", i1, i2, i3);
     assert_eq!(i1.table_addrs.len(), 1);
 }
@@ -177,9 +177,9 @@ fn test_instantiate_globals() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("globals instance", i1, i2, i3);
     compare_three!("globals store", s1, s2, s3);
     assert_eq!(i1.global_addrs.len(), 2);
@@ -204,9 +204,9 @@ fn test_instantiate_functions() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("func instance", i1, i2, i3);
     assert_eq!(i1.func_addrs.len(), 1);
     assert_eq!(s1.funcs.len(), 1);
@@ -234,9 +234,9 @@ fn test_instantiate_exports() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("exports instance", i1, i2, i3);
     let (kind, idx) = i1.find_export("main").unwrap();
     assert_eq!(kind, w1::types::ExternalKind::Function);
@@ -263,9 +263,9 @@ fn test_instantiate_data_segment() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let _i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let _i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let _i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let _i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let _i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let _i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("data store", s1, s2, s3);
     let mem = s1.memory(0).unwrap();
     assert_eq!(mem.read_bytes(8, 1).unwrap(), &[0xDE]);
@@ -293,9 +293,9 @@ fn test_instantiate_element_segment() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let _i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let _i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let _i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let _i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let _i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let _i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("elem store", s1, s2, s3);
     let tbl = s1.table(0).unwrap();
     assert_eq!(tbl.get(2), Ok(Some(0)));
@@ -322,9 +322,9 @@ fn test_instantiate_start_function() {
     let mut s1 = w1::store::Store::new();
     let mut s2 = w2::store::Store::new();
     let mut s3 = w3::store::Store::new();
-    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0).unwrap();
-    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0).unwrap();
-    let i3 = w3::instantiate::instantiate(&m3, &mut s3).unwrap();
+    let i1 = w1::instantiate::instantiate(&m1, &mut s1, 0, &[]).unwrap();
+    let i2 = w2::instantiate::instantiate(&m2, &mut s2, 0, &[]).unwrap();
+    let i3 = w3::instantiate::instantiate(&m3, &mut s3, 0, &[]).unwrap();
     compare_three!("start instance", i1, i2, i3);
     assert_eq!(i1.start_func, Some(0));
 }

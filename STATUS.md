@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 9f9541b on dev branch)
+## Current State (as of commit 406ee28 on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 383 differential tests pass across 25 iterations. Each crate (w1/w2/w3) has 37 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 386 differential tests pass across 26 iterations. Each crate (w1/w2/w3) has 37 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards and start function invocation are now implemented and tested.
 
 ### Completed Iterations
 
@@ -39,6 +39,7 @@
 | 23 | Memory load/store (14 loads + 9 stores) + CurrentMemory + GrowMemory; effective_addr with overflow trap; delegated to `exec_mem.rs` | `exec_mem.rs`, `exec.rs` | 361 |
 | 24 | Control flow: Block/Loop/If/Else/End with label stack + Br/BrIf branching; `LabelKind`, `Label` struct, `precompute_targets()`, `exec_br()` helper | `exec.rs` | 373 |
 | 25 | Call/CallIndirect/BrTable: direct calls via `call_function()`, indirect calls with table lookup + type check + `Trap::IndirectCallTypeMismatch`, BrTable jump table; `FuncInstance::Local` gained `locals: Vec<(u32, ValueType)>` field; `instantiate()` takes `module_idx: u32` param | `exec.rs`, `func_instance.rs`, `instantiate.rs` | 383 |
+| 26 | Call stack depth guard (`frames.len() >= 64` → `Trap::CallStackExhausted`) + `run_start()` method on Vm that invokes start function after instantiation; 3 new runtime tests (call_stack_exhausted, start_function_sets_global, no_start_function) | `exec.rs` | 386 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -115,8 +116,8 @@ Each crate has 37 source files in `src/`:
 - [x] **CallIndirect**: indirect call via table lookup + FuncType signature check + `Trap::IndirectCallTypeMismatch`
 
 ### Execution Engine — Missing Non-Instruction Features
-- [ ] **Call stack depth limit**: `call_function()` does NOT check `self.frames.len()` against any limit — unbounded recursion will cause a Rust stack overflow instead of `Trap::CallStackExhausted`. Need to add `if self.frames.len() >= 1024 { return Err(Trap::CallStackExhausted); }` at the top of `call_function()`.
-- [ ] **Start function invocation**: `instantiate()` records `start_func` in ModuleInstance but never invokes it. Per spec (Modules.md §Module start function): "the function it refers should be called by the loader after the instance is initialized and before the exported functions are called." Need to either invoke it in `instantiate()` (requires `&mut Vm` context) or add an `invoke_start()` step in the VM after adding a module.
+- [x] **Call stack depth limit**: `call_function()` checks `self.frames.len() >= 64` and returns `Trap::CallStackExhausted`. Added in iter 26.
+- [x] **Start function invocation**: `Vm::run_start(module_idx)` invokes the start function after instantiation. Added in iter 26.
 
 ### Import Resolution (NOT STARTED)
 - [ ] **Import section handling**: Imports are decoded (`decode_import.rs` produces `ImportEntry` with module_name/export_name/kind) but `instantiate()` completely ignores module.imports — it does not resolve imported functions, memories, tables, or globals. Supporting imports requires: accepting import values as a parameter to `instantiate()`, pre-pending imported function addrs to `func_addrs`, etc. Not needed if all test modules are self-contained, but required for multi-module linking.
@@ -127,8 +128,8 @@ Each crate has 37 source files in `src/`:
 ## Comprehensive Gap Analysis
 
 ### Bugs / Hardening
-1. **No call stack depth limit** — `Vm::call_function()` and `Vm::invoke()` push frames without checking depth. A recursive wasm function with no base case will overflow the Rust call stack (since `execute_frame()` calls `call_function()` which calls `execute_frame()` recursively). Fix: guard at top of `call_function()`.
-2. **Start function not invoked** — `instantiate()` sets `ModuleInstance.start_func = Some(idx)` but nobody calls it. This is a spec compliance gap.
+1. ~~**No call stack depth limit**~~ — FIXED in iter 26. Guard at top of `call_function()` (64-frame limit).
+2. ~~**Start function not invoked**~~ — FIXED in iter 26. `Vm::run_start()` invokes the module's start function.
 3. **Dead catch-all arm** — `exec.rs` has `_ => Trap::Other("unimplemented instruction")` which is unreachable. Harmless but could be replaced with `unreachable!()` or removed after adding `#[deny(unreachable_patterns)]`.
 
 ### Missing Features (beyond instruction dispatch)
@@ -138,6 +139,37 @@ Each crate has 37 source files in `src/`:
 7. **Multi-module linking** — `Vm` holds `Vec<ModuleInstance>` but there's no API to link exports of one module to imports of another.
 
 ### Test Coverage Gaps
-8. **No test for call stack exhaustion** — `Trap::CallStackExhausted` is defined but never produced; no test exercises it.
-9. **No test for start function** — no test verifies that a module's start function is called during/after instantiation.
+8. ~~**No test for call stack exhaustion**~~ — FIXED in iter 26. `test_call_stack_exhausted` exercises this.
+9. ~~**No test for start function**~~ — FIXED in iter 26. `test_start_function_sets_global` and `test_no_start_function` cover this.
 10. **No import-related tests** — all test modules are self-contained.
+11. **Edge-case coverage for control flow** — nested block/loop/if combinations, multi-value BrTable with many targets, deeply nested Br targeting outer labels could use more tests.
+12. **Edge-case coverage for memory** — multi-page grow, grow failure (returning -1), boundary access at page edges.
+13. **Edge-case coverage for conversions** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...).
+
+## Large File Analysis (files over 200 lines)
+
+| File | Lines | Recommendation |
+|------|-------|----------------|
+| w1/src/exec.rs | 726 | Already split into exec_i32/i64/f32/f64/conv/mem helpers. Main dispatch + control flow + call logic remain. Consider extracting control flow (block/loop/if/br) into `exec_control.rs` if it grows further. |
+| w2/src/exec.rs | 769 | Same as w1. |
+| w3/src/exec.rs | 766 | Same as w1. |
+| w1/src/instruction.rs | 391 | Mostly the enum definition + parser. Acceptable for now. |
+| w2/src/instruction.rs | 511 | Larger than w1 variant — check for duplicated match arms or comments that could be trimmed. |
+| w3/src/instruction.rs | 522 | Same as w2. |
+| w1/src/opcode.rs | 401 | Large but purely declarative (opcode constants). Fine as-is. |
+| w2/src/opcode.rs | 404 | Same. |
+| w3/src/opcode.rs | 400 | Same. |
+| w2/src/exec_i32.rs | 244 | Borderline. Fine for now. |
+| w3/src/exec_i32.rs | 216 | Fine. |
+| w3/src/exec_mem.rs | 209 | Fine. |
+| w3/src/exec_i64.rs | 203 | Fine. |
+
+**Priority split recommendation**: If `exec.rs` in any crate grows further (e.g., when adding import resolution or host calls), extract the control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable) into a dedicated `exec_control.rs` module. Currently functional at ~726-769 lines but approaching the point where splitting would improve maintainability.
+
+## Next Steps Priority
+
+1. **Import resolution + basic multi-module linking** (highest impact remaining MVP feature)
+2. Edge-case hardening tests for control flow, memory ops, and conversions
+3. Host function call support
+4. Validation / type checking pass
+

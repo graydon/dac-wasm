@@ -1,5 +1,6 @@
 /// Module instantiation: turns a decoded Module into a live ModuleInstance + populated Store.
 
+use crate::decode_import::ImportKind;
 use crate::decode_init_expr::InitExpr;
 use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
@@ -38,8 +39,31 @@ fn value_to_i32(v: &Value) -> Result<i32, Trap> {
 }
 
 /// Instantiate a decoded Module, populating the given Store and returning a ModuleInstance.
-pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance, Trap> {
+/// `module_idx` identifies this module in the store. `imports` provides pre-resolved
+/// function addresses (one per function import in `module.imports`, in order).
+pub fn instantiate(
+    module: &Module,
+    store: &mut Store,
+    module_idx: u32,
+    imports: &[u32],
+) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
+
+    // 0. Resolve function imports — they come before local functions in func_addrs.
+    let mut import_iter = imports.iter();
+    for imp in &module.imports {
+        match &imp.kind {
+            ImportKind::Function(_type_idx) => {
+                let &addr = import_iter.next().ok_or_else(|| {
+                    Trap::Other("not enough import values for function imports".into())
+                })?;
+                instance.add_func_addr(addr);
+            }
+            _ => {
+                // Table / Memory / Global imports: skip for now.
+            }
+        }
+    }
 
     // 1. Memories
     for mem_type in &module.memories {
@@ -63,12 +87,11 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         instance.add_global_addr(addr);
     }
 
-    // 4. Functions
+    // 4. Functions (locally-defined, after imported functions)
     for (i, body) in module.code.iter().enumerate() {
         let type_idx = module.functions.get(i).copied().unwrap_or(0);
         let code = parse_instructions(&body.code)
             .map_err(|e| Trap::Other(format!("failed to parse function body {}: {:?}", i, e)))?;
-        // Flatten local declarations into a Vec<ValueType>
         let mut locals = Vec::new();
         for entry in &body.locals {
             for _ in 0..entry.count {
@@ -77,7 +100,7 @@ pub fn instantiate(module: &Module, store: &mut Store) -> Result<ModuleInstance,
         }
         let func = FuncInstance::Local {
             type_idx,
-            module_idx: 0, // will be patched by caller if needed
+            module_idx,
             code,
             locals,
         };
