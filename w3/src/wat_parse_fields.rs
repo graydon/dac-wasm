@@ -8,6 +8,7 @@ use crate::decode_init_expr::InitExpr;
 use crate::error::DecodeError;
 use crate::types::*;
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_types::*;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
@@ -150,18 +151,47 @@ pub fn parse_import_field(tok: &[Token], p: &mut usize) -> Result<ImportEntry, D
 
 /// `(func ...)` → (type_index, FunctionBody). Finds or creates FuncType for inline sigs.
 pub fn parse_func_field(
-    tok: &[Token], p: &mut usize, types: &mut Vec<FuncType>,
+    tok: &[Token], p: &mut usize, types: &mut Vec<FuncType>, names: &mut NameContext,
 ) -> Result<(u32, FunctionBody), DecodeError> {
     skip_id(tok, p);
+    names.clear_locals();
     // Skip inline (export ...) or (import ...) wrappers
     while matches!((tok.get(*p), tok.get(*p + 1)),
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == "export" || k == "import")
     { *p += 1; advance_past_rp(tok, p); }
-    // Explicit (type N) or inline (param)/(result)
+    // Pre-scan for param names (before parse_functype consumes them)
+    let mut local_idx = 0u32;
+    {
+        let mut scan = *p;
+        while matches!((tok.get(scan), tok.get(scan + 1)),
+            (Some(Token::LParen), Some(Token::Keyword(k))) if k == "param")
+        {
+            scan += 2;
+            if let Some(Token::Id(name)) = tok.get(scan) {
+                names.bind(Namespace::Locals, name.clone(), local_idx);
+                scan += 1;
+            }
+            while !matches!(tok.get(scan), Some(Token::RParen) | None) {
+                local_idx += 1;
+                scan += 1;
+            }
+            if matches!(tok.get(scan), Some(Token::RParen)) { scan += 1; }
+        }
+    }
+    // Explicit (type N/$name) or inline (param)/(result)
     let type_idx = if matches!((tok.get(*p), tok.get(*p + 1)),
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
     {
-        *p += 2; let i = read_u32(tok, p)?; expect_rp(tok, p)?; i
+        *p += 2;
+        let i = match tok.get(*p) {
+            Some(Token::Id(name)) => {
+                let idx = names.resolve(Namespace::Types, name)
+                    .ok_or_else(|| err(&format!("unresolved type {}", name)))?;
+                *p += 1; idx
+            }
+            _ => read_u32(tok, p)?,
+        };
+        expect_rp(tok, p)?; i
     } else {
         let (ft, n) = parse_functype(&tok[*p..])?;
         *p += n;
@@ -171,21 +201,32 @@ pub fn parse_func_field(
             None => { types.push(ft); (types.len() - 1) as u32 }
         }
     };
+    // If no inline params (e.g., explicit type), get param count from type
+    if local_idx == 0 {
+        if let Some(ft) = types.get(type_idx as usize) {
+            local_idx = ft.params.len() as u32;
+        }
+    }
     // (local ...) declarations
     let mut locals = Vec::new();
     while matches!((tok.get(*p), tok.get(*p + 1)),
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == "local")
     {
-        *p += 2; skip_id(tok, p);
+        *p += 2;
+        if let Some(Token::Id(name)) = tok.get(*p) {
+            names.bind(Namespace::Locals, name.clone(), local_idx);
+            *p += 1;
+        }
         while !matches!(tok.get(*p), Some(Token::RParen) | None) {
             let (vt, n) = parse_valtype(&tok[*p..])?;
             locals.push(LocalEntry { count: 1, value_type: vt });
+            local_idx += 1;
             *p += n;
         }
         expect_rp(tok, p)?;
     }
     // Parse instruction tokens before closing RParen
-    let (instrs, consumed) = crate::wat_parse_instr::parse_instructions(&tok[*p..])?;
+    let (instrs, consumed) = crate::wat_parse_instr::parse_instructions(&tok[*p..], names)?;
     *p += consumed;
     // Consume closing RParen of (func ...)
     expect_rp(tok, p)?;

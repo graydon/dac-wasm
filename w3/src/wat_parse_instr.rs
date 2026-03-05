@@ -2,30 +2,31 @@ use crate::error::DecodeError;
 use crate::instruction::{Instruction, MemArg};
 use crate::types::{BlockType, ValueType};
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_instr_num::keyword_to_instruction;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
 
-pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
     if tokens.is_empty() { return Err(err("expected instruction, got end of tokens")); }
     match &tokens[0] {
-        Token::Keyword(kw) => dispatch_total(kw, &tokens[1..]),
+        Token::Keyword(kw) => dispatch_total(kw, &tokens[1..], names),
         _ => Err(err("expected keyword for instruction")),
     }
 }
 
-pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut out = Vec::new();
     let mut pos = 0;
     while pos < tokens.len() {
         if tokens[pos] == Token::RParen { break; }
         if tokens[pos] == Token::LParen {
-            let (instrs, consumed) = crate::wat_parse_fold::parse_folded(&tokens[pos..])?;
+            let (instrs, consumed) = crate::wat_parse_fold::parse_folded(&tokens[pos..], names)?;
             out.extend(instrs);
             pos += consumed;
             continue;
         }
-        let (instr, consumed) = parse_instruction(&tokens[pos..])?;
+        let (instr, consumed) = parse_instruction(&tokens[pos..], names)?;
         out.push(instr);
         pos += consumed;
     }
@@ -111,14 +112,14 @@ fn next_u32(rest: &[Token]) -> Result<u32, DecodeError> {
 
 /// Public dispatch for folded expressions: returns (Instruction, tokens_consumed_from_rest)
 /// where the count does NOT include the keyword itself.
-pub fn dispatch_kw(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
-    let (inst, total) = dispatch_total(kw, rest)?;
+pub fn dispatch_kw(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
+    let (inst, total) = dispatch_total(kw, rest, names)?;
     Ok((inst, total - 1))
 }
 
 /// Internal dispatch: `kw` is the keyword text, `rest` is tokens after it.
 /// Returns (Instruction, total_tokens_consumed) where total INCLUDES the keyword.
-fn dispatch_total(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+fn dispatch_total(kw: &str, rest: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
     // A. simple keyword ops (numeric/cmp/conv)
     if let Some(inst) = keyword_to_instruction(kw) { return Ok((inst, 1)); }
 
@@ -132,12 +133,21 @@ fn dispatch_total(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), Deco
     match kw {
         "br" => return Ok((Instruction::Br(next_u32(rest)?), 2)),
         "br_if" => return Ok((Instruction::BrIf(next_u32(rest)?), 2)),
-        "call" => return Ok((Instruction::Call(next_u32(rest)?), 2)),
+        "call" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Funcs, name)
+                    .ok_or_else(|| err(&format!("unresolved func {}", name)))?;
+                return Ok((Instruction::Call(idx), 2));
+            }
+            return Ok((Instruction::Call(next_u32(rest)?), 2));
+        }
         "call_indirect" => {
             if matches!((rest.first(), rest.get(1)),
                 (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
             {
                 let idx = match rest.get(2) {
+                    Some(Token::Id(name)) => names.resolve(Namespace::Types, name)
+                        .ok_or_else(|| err(&format!("unresolved type {}", name)))?,
                     Some(Token::UnsignedInt(n)) => *n as u32,
                     _ => return Err(err("expected type index")),
                 };
@@ -145,11 +155,46 @@ fn dispatch_total(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), Deco
             }
             return Ok((Instruction::CallIndirect(next_u32(rest)?), 2));
         }
-        "local.get"  | "get_local"  => return Ok((Instruction::GetLocal(next_u32(rest)?), 2)),
-        "local.set"  | "set_local"  => return Ok((Instruction::SetLocal(next_u32(rest)?), 2)),
-        "local.tee"  | "tee_local"  => return Ok((Instruction::TeeLocal(next_u32(rest)?), 2)),
-        "global.get" | "get_global" => return Ok((Instruction::GetGlobal(next_u32(rest)?), 2)),
-        "global.set" | "set_global" => return Ok((Instruction::SetGlobal(next_u32(rest)?), 2)),
+        "local.get" | "get_local" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Locals, name)
+                    .ok_or_else(|| err(&format!("unresolved local {}", name)))?;
+                return Ok((Instruction::GetLocal(idx), 2));
+            }
+            return Ok((Instruction::GetLocal(next_u32(rest)?), 2));
+        }
+        "local.set" | "set_local" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Locals, name)
+                    .ok_or_else(|| err(&format!("unresolved local {}", name)))?;
+                return Ok((Instruction::SetLocal(idx), 2));
+            }
+            return Ok((Instruction::SetLocal(next_u32(rest)?), 2));
+        }
+        "local.tee" | "tee_local" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Locals, name)
+                    .ok_or_else(|| err(&format!("unresolved local {}", name)))?;
+                return Ok((Instruction::TeeLocal(idx), 2));
+            }
+            return Ok((Instruction::TeeLocal(next_u32(rest)?), 2));
+        }
+        "global.get" | "get_global" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Globals, name)
+                    .ok_or_else(|| err(&format!("unresolved global {}", name)))?;
+                return Ok((Instruction::GetGlobal(idx), 2));
+            }
+            return Ok((Instruction::GetGlobal(next_u32(rest)?), 2));
+        }
+        "global.set" | "set_global" => {
+            if let Some(Token::Id(name)) = rest.first() {
+                let idx = names.resolve(Namespace::Globals, name)
+                    .ok_or_else(|| err(&format!("unresolved global {}", name)))?;
+                return Ok((Instruction::SetGlobal(idx), 2));
+            }
+            return Ok((Instruction::SetGlobal(next_u32(rest)?), 2));
+        }
         _ => {}
     }
 

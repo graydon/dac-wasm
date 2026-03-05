@@ -6,6 +6,7 @@
 use crate::error::DecodeError;
 use crate::instruction::Instruction;
 use crate::wat_lexer::Token;
+use crate::wat_names::NameContext;
 use crate::wat_parse_instr::{parse_block_type, parse_instruction, parse_instructions};
 
 fn err(msg: &str) -> DecodeError {
@@ -14,7 +15,7 @@ fn err(msg: &str) -> DecodeError {
 
 /// Parse a folded s-expression. `tokens[0]` must be `LParen`.
 /// Returns flattened instructions and total tokens consumed (including parens).
-pub fn parse_folded(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_folded(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     debug_assert!(matches!(tokens.get(0), Some(Token::LParen)));
 
     let kw = match tokens.get(1) {
@@ -23,15 +24,15 @@ pub fn parse_folded(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Decod
     };
 
     match kw.as_str() {
-        "block" | "loop" => parse_folded_block(tokens, &kw),
-        "if" => parse_folded_if(tokens),
-        _ => parse_folded_plain(tokens),
+        "block" | "loop" => parse_folded_block(tokens, &kw, names),
+        "if" => parse_folded_if(tokens, names),
+        _ => parse_folded_plain(tokens, names),
     }
 }
 
 /// `(block (result vt)? body...)` → Block(bt), body..., End
 /// `(loop  (result vt)? body...)` → Loop(bt),  body..., End
-fn parse_folded_block(tokens: &[Token], kw: &str) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_block(tokens: &[Token], kw: &str, names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 2; // skip LParen + keyword
     let (bt, bt_n) = parse_block_type(&tokens[pos..]);
     pos += bt_n;
@@ -42,7 +43,7 @@ fn parse_folded_block(tokens: &[Token], kw: &str) -> Result<(Vec<Instruction>, u
         Instruction::Loop(bt)
     };
 
-    let (body, body_n) = parse_instructions(&tokens[pos..])?;
+    let (body, body_n) = parse_instructions(&tokens[pos..], names)?;
     pos += body_n;
 
     if !matches!(tokens.get(pos), Some(Token::RParen)) {
@@ -59,7 +60,7 @@ fn parse_folded_block(tokens: &[Token], kw: &str) -> Result<(Vec<Instruction>, u
 
 /// `(if (result vt)? cond (then ...) (else ...)?)` →
 ///   cond_instrs, If(bt), then_instrs, Else, else_instrs, End
-fn parse_folded_if(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_if(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 2; // skip LParen + "if"
     let (bt, bt_n) = parse_block_type(&tokens[pos..]);
     pos += bt_n;
@@ -71,11 +72,11 @@ fn parse_folded_if(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Decode
             break;
         }
         if matches!(tokens.get(pos), Some(Token::LParen)) {
-            let (sub, n) = parse_folded(&tokens[pos..])?;
+            let (sub, n) = parse_folded(&tokens[pos..], names)?;
             cond.extend(sub);
             pos += n;
         } else if matches!(tokens.get(pos), Some(Token::Keyword(_))) {
-            let (instr, n) = parse_instruction(&tokens[pos..])?;
+            let (instr, n) = parse_instruction(&tokens[pos..], names)?;
             cond.push(instr);
             pos += n;
         } else {
@@ -90,7 +91,7 @@ fn parse_folded_if(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Decode
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == "then"
     ) {
         pos += 2; // skip LParen + "then"
-        let (body, n) = parse_instructions(&tokens[pos..])?;
+        let (body, n) = parse_instructions(&tokens[pos..], names)?;
         then_body = body;
         pos += n;
         expect_rparen(tokens, &mut pos, "then")?;
@@ -103,7 +104,7 @@ fn parse_folded_if(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Decode
         (Some(Token::LParen), Some(Token::Keyword(k))) if k == "else"
     ) {
         pos += 2; // skip LParen + "else"
-        let (body, n) = parse_instructions(&tokens[pos..])?;
+        let (body, n) = parse_instructions(&tokens[pos..], names)?;
         else_body = body;
         pos += n;
         expect_rparen(tokens, &mut pos, "else")?;
@@ -131,9 +132,9 @@ fn parse_folded_if(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Decode
 
 /// Generic folded form: `(op immediate* folded_sub*)` →
 ///   sub1_instrs..., sub2_instrs..., op_instr
-fn parse_folded_plain(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+fn parse_folded_plain(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     // Parse the head instruction (keyword + any immediates) starting at tokens[1]
-    let (instr, instr_n) = parse_instruction(&tokens[1..])?;
+    let (instr, instr_n) = parse_instruction(&tokens[1..], names)?;
     let mut pos = 1 + instr_n;
 
     // Collect flattened sub-expressions
@@ -142,7 +143,7 @@ fn parse_folded_plain(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), Dec
         if !matches!(tokens.get(pos), Some(Token::LParen)) {
             break;
         }
-        let (sub, n) = parse_folded(&tokens[pos..])?;
+        let (sub, n) = parse_folded(&tokens[pos..], names)?;
         subs.extend(sub);
         pos += n;
     }

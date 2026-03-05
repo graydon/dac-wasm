@@ -4,6 +4,7 @@ use crate::error::DecodeError;
 use crate::instruction::{Instruction, MemArg};
 use crate::types::{BlockType, ValueType};
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_instr_num::keyword_to_instruction;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
@@ -14,6 +15,14 @@ fn kw_at(tokens: &[Token], i: usize) -> Option<&str> {
 
 fn read_u32(tokens: &[Token]) -> Result<u32, DecodeError> {
     match tokens.first() { Some(Token::UnsignedInt(n)) => Ok(*n as u32), _ => Err(err("expected u32")) }
+}
+
+fn resolve_index(tokens: &[Token], ns: Namespace, names: &NameContext) -> Result<u32, DecodeError> {
+    match tokens.first() {
+        Some(Token::Id(name)) => names.resolve(ns, name)
+            .ok_or_else(|| err(&format!("unresolved name: {}", name))),
+        _ => read_u32(tokens),
+    }
 }
 
 pub(crate) fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
@@ -84,7 +93,7 @@ fn mem_op(kw: &str) -> Option<fn(MemArg) -> Instruction> {
 }
 
 /// Parse one instruction, returning it and the number of tokens consumed.
-pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
     let kw = match kw_at(tokens, 0) {
         Some(k) => k,
         None => return Err(err("expected instruction keyword")),
@@ -114,20 +123,20 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
     match kw {
         "br" => return Ok((Instruction::Br(read_u32(&tokens[1..])?), 2)),
         "br_if" => return Ok((Instruction::BrIf(read_u32(&tokens[1..])?), 2)),
-        "call" => return Ok((Instruction::Call(read_u32(&tokens[1..])?), 2)),
+        "call" => return Ok((Instruction::Call(resolve_index(&tokens[1..], Namespace::Func, names)?), 2)),
         "call_indirect" => {
             if matches!((tokens.get(1), tokens.get(2)),
                 (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
             {
-                return Ok((Instruction::CallIndirect(read_u32(&tokens[3..])?), 5));
+                return Ok((Instruction::CallIndirect(resolve_index(&tokens[3..], Namespace::Type, names)?), 5));
             }
-            return Ok((Instruction::CallIndirect(read_u32(&tokens[1..])?), 2));
+            return Ok((Instruction::CallIndirect(resolve_index(&tokens[1..], Namespace::Type, names)?), 2));
         }
-        "local.get" | "get_local" => return Ok((Instruction::GetLocal(read_u32(&tokens[1..])?), 2)),
-        "local.set" | "set_local" => return Ok((Instruction::SetLocal(read_u32(&tokens[1..])?), 2)),
-        "local.tee" | "tee_local" => return Ok((Instruction::TeeLocal(read_u32(&tokens[1..])?), 2)),
-        "global.get" | "get_global" => return Ok((Instruction::GetGlobal(read_u32(&tokens[1..])?), 2)),
-        "global.set" | "set_global" => return Ok((Instruction::SetGlobal(read_u32(&tokens[1..])?), 2)),
+        "local.get" | "get_local" => return Ok((Instruction::GetLocal(resolve_index(&tokens[1..], Namespace::Local, names)?), 2)),
+        "local.set" | "set_local" => return Ok((Instruction::SetLocal(resolve_index(&tokens[1..], Namespace::Local, names)?), 2)),
+        "local.tee" | "tee_local" => return Ok((Instruction::TeeLocal(resolve_index(&tokens[1..], Namespace::Local, names)?), 2)),
+        "global.get" | "get_global" => return Ok((Instruction::GetGlobal(resolve_index(&tokens[1..], Namespace::Global, names)?), 2)),
+        "global.set" | "set_global" => return Ok((Instruction::SetGlobal(resolve_index(&tokens[1..], Namespace::Global, names)?), 2)),
         _ => {}
     }
 
@@ -177,19 +186,19 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
 
 /// Parse zero or more instructions, stopping at end-of-slice or RParen.
 /// Handles both flat keyword instructions and folded `(op ...)` s-expressions.
-pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 0;
     let mut out = Vec::new();
     while pos < tokens.len() {
         match tokens.get(pos) {
             Some(Token::RParen) => break,
             Some(Token::LParen) => {
-                let (instrs, n) = crate::wat_parse_fold::parse_folded(&tokens[pos..])?;
+                let (instrs, n) = crate::wat_parse_fold::parse_folded(&tokens[pos..], names)?;
                 out.extend(instrs);
                 pos += n;
             }
             Some(Token::Keyword(_)) => {
-                let (instr, n) = parse_instruction(&tokens[pos..])?;
+                let (instr, n) = parse_instruction(&tokens[pos..], names)?;
                 out.push(instr);
                 pos += n;
             }

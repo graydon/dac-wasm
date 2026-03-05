@@ -1,6 +1,7 @@
 use crate::error::DecodeError;
 use crate::module::Module;
 use crate::wat_lexer::{tokenize, Token};
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_fields::*;
 
 fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
@@ -32,6 +33,8 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
         data: Vec::new(),
     };
 
+    let mut names = NameContext::new();
+
     // Dispatch each module field by its opening keyword.
     while matches!(tok.get(p), Some(Token::LParen)) {
         p += 1; // consume LParen
@@ -40,16 +43,44 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
             _ => return Err(err("expected field keyword")),
         };
         match kw.as_str() {
-            "type" => module.types.push(parse_type_field(&tok, &mut p)?),
+            "type" => {
+                let idx = module.types.len() as u32;
+                if let Some(Token::Id(name)) = tok.get(p) {
+                    names.bind(Namespace::Types, name.clone(), idx);
+                }
+                module.types.push(parse_type_field(&tok, &mut p)?);
+            }
             "import" => module.imports.push(parse_import_field(&tok, &mut p)?),
             "func" => {
-                let (ti, body) = parse_func_field(&tok, &mut p, &mut module.types)?;
+                let idx = module.functions.len() as u32;
+                if let Some(Token::Id(name)) = tok.get(p) {
+                    names.bind(Namespace::Funcs, name.clone(), idx);
+                }
+                let (ti, body) = parse_func_field(&tok, &mut p, &mut module.types, &mut names)?;
                 module.functions.push(ti);
                 module.code.push(body);
             }
-            "table" => module.tables.push(parse_table_field(&tok, &mut p)?),
-            "memory" => module.memories.push(parse_memory_field(&tok, &mut p)?),
-            "global" => module.globals.push(parse_global_field(&tok, &mut p)?),
+            "table" => {
+                let idx = module.tables.len() as u32;
+                if let Some(Token::Id(name)) = tok.get(p) {
+                    names.bind(Namespace::Tables, name.clone(), idx);
+                }
+                module.tables.push(parse_table_field(&tok, &mut p)?);
+            }
+            "memory" => {
+                let idx = module.memories.len() as u32;
+                if let Some(Token::Id(name)) = tok.get(p) {
+                    names.bind(Namespace::Memories, name.clone(), idx);
+                }
+                module.memories.push(parse_memory_field(&tok, &mut p)?);
+            }
+            "global" => {
+                let idx = module.globals.len() as u32;
+                if let Some(Token::Id(name)) = tok.get(p) {
+                    names.bind(Namespace::Globals, name.clone(), idx);
+                }
+                module.globals.push(parse_global_field(&tok, &mut p)?);
+            }
             "export" => module.exports.push(parse_export_field(&tok, &mut p)?),
             "start" => module.start = Some(parse_start_field(&tok, &mut p)?),
             "elem" => module.elements.push(parse_elem_field(&tok, &mut p)?),

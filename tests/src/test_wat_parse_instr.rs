@@ -5,9 +5,12 @@ macro_rules! cmp_instr {
         let t1 = w1::wat_lexer::tokenize($input).unwrap();
         let t2 = w2::wat_lexer::tokenize($input).unwrap();
         let t3 = w3::wat_lexer::tokenize($input).unwrap();
-        let r1 = w1::wat_parse_instr::parse_instructions(&t1);
-        let r2 = w2::wat_parse_instr::parse_instructions(&t2);
-        let r3 = w3::wat_parse_instr::parse_instructions(&t3);
+        let nc1 = w1::wat_names::NameContext::new();
+        let nc2 = w2::wat_names::NameContext::new();
+        let nc3 = w3::wat_names::NameContext::new();
+        let r1 = w1::wat_parse_instr::parse_instructions(&t1, &nc1);
+        let r2 = w2::wat_parse_instr::parse_instructions(&t2, &nc2);
+        let r3 = w3::wat_parse_instr::parse_instructions(&t3, &nc3);
         compare_three!($label, r1, r2, r3);
     }};
 }
@@ -216,9 +219,9 @@ fn test_instruction_sequence() {
     let t1 = w1::wat_lexer::tokenize(input).unwrap();
     let t2 = w2::wat_lexer::tokenize(input).unwrap();
     let t3 = w3::wat_lexer::tokenize(input).unwrap();
-    let r1 = w1::wat_parse_instr::parse_instructions(&t1);
-    let r2 = w2::wat_parse_instr::parse_instructions(&t2);
-    let r3 = w3::wat_parse_instr::parse_instructions(&t3);
+    let r1 = w1::wat_parse_instr::parse_instructions(&t1, &w1::wat_names::NameContext::new());
+    let r2 = w2::wat_parse_instr::parse_instructions(&t2, &w2::wat_names::NameContext::new());
+    let r3 = w3::wat_parse_instr::parse_instructions(&t3, &w3::wat_names::NameContext::new());
     compare_three!("instr_sequence", r1, r2, r3);
     // Verify we got 3 instructions
     let (instrs, _) = r1.unwrap();
@@ -233,7 +236,8 @@ fn test_call_indirect_type_syntax() {
     // Verify they produce the same instruction
     let t1 = w1::wat_lexer::tokenize("call_indirect 0").unwrap();
     let t2 = w1::wat_lexer::tokenize("call_indirect (type 0)").unwrap();
-    let (r1, _) = w1::wat_parse_instr::parse_instruction(&t1).unwrap();
-    let (r2, _) = w1::wat_parse_instr::parse_instruction(&t2).unwrap();
+    let nc = w1::wat_names::NameContext::new();
+    let (r1, _) = w1::wat_parse_instr::parse_instruction(&t1, &nc).unwrap();
+    let (r2, _) = w1::wat_parse_instr::parse_instruction(&t2, &nc).unwrap();
     assert_eq!(format!("{:?}", r1), format!("{:?}", r2));
 }

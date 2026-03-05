@@ -3,6 +3,7 @@ use crate::error::DecodeError;
 use crate::module::Module;
 use crate::types::FuncType;
 use crate::wat_lexer::{tokenize, Token};
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_fields::*;
 use crate::wat_parse_types::*;
 
@@ -41,6 +42,7 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
         code: Vec::new(),
         data: Vec::new(),
     };
+    let mut names = NameContext::new();
 
     // Parse module fields until closing RParen
     while pos < tokens.len() {
@@ -52,7 +54,7 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
                     Some(Token::Keyword(kw)) => {
                         let kw = kw.clone();
                         pos += 1; // consume keyword
-                        dispatch_field(&kw, &tokens, &mut pos, &mut module)?;
+                        dispatch_field(&kw, &tokens, &mut pos, &mut module, &mut names)?;
                         // consume closing RParen for this field
                         expect_tok(&tokens, &mut pos, |t| matches!(t, Token::RParen), ")")?;
                     }
@@ -67,12 +69,15 @@ pub fn parse_wat(input: &str) -> Result<Module, DecodeError> {
 }
 
 fn dispatch_field(
-    kw: &str, tokens: &[Token], pos: &mut usize, module: &mut Module,
+    kw: &str, tokens: &[Token], pos: &mut usize, module: &mut Module, names: &mut NameContext,
 ) -> Result<(), DecodeError> {
     match kw {
         "type" => {
-            // optional $id
-            if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
+            let idx = module.types.len() as u32;
+            if let Some(Token::Id(id)) = tokens.get(*pos) {
+                names.bind(Namespace::Type, id, idx);
+                *pos += 1;
+            }
             let ft = parse_type_field(tokens, pos)?;
             module.types.push(ft);
         }
@@ -81,7 +86,12 @@ fn dispatch_field(
             module.imports.push(entry);
         }
         "func" => {
-            let (type_idx, inline_ft, locals, instructions) = parse_func_field(tokens, pos)?;
+            let func_idx = module.functions.len() as u32;
+            if let Some(Token::Id(id)) = tokens.get(*pos) {
+                names.bind(Namespace::Func, id, func_idx);
+            }
+            names.clear_locals();
+            let (type_idx, inline_ft, locals, instructions) = parse_func_field(tokens, pos, names)?;
             let tidx = match type_idx {
                 Some(i) => i,
                 None => resolve_or_add_type(&mut module.types, inline_ft),
@@ -90,27 +100,46 @@ fn dispatch_field(
             module.code.push(FunctionBody { locals, code: vec![], parsed_instructions: Some(instructions) });
         }
         "table" => {
+            let idx = module.tables.len() as u32;
+            if let Some(Token::Id(id)) = tokens.get(*pos) {
+                names.bind(Namespace::Table, id, idx);
+                *pos += 1;
+            }
             let (tt, n) = parse_tabletype(&tokens[*pos..])?;
             *pos += n;
             module.tables.push(tt);
         }
         "memory" => {
+            let idx = module.memories.len() as u32;
+            if let Some(Token::Id(id)) = tokens.get(*pos) {
+                names.bind(Namespace::Memory, id, idx);
+                *pos += 1;
+            }
             let (mt, n) = parse_memtype(&tokens[*pos..])?;
             *pos += n;
             module.memories.push(mt);
         }
         "global" => {
-            if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
+            let idx = module.globals.len() as u32;
+            if let Some(Token::Id(id)) = tokens.get(*pos) {
+                names.bind(Namespace::Global, id, idx);
+                *pos += 1;
+            }
             let entry = parse_global_field(tokens, pos)?;
             module.globals.push(entry);
         }
         "export" => {
-            let entry = parse_export_field(tokens, pos)?;
+            let entry = parse_export_field(tokens, pos, names)?;
             module.exports.push(entry);
         }
         "start" => {
             let idx = match tokens.get(*pos) {
                 Some(Token::UnsignedInt(v)) => { *pos += 1; *v as u32 }
+                Some(Token::Id(id)) => {
+                    let v = names.resolve(Namespace::Func, id)
+                        .ok_or_else(|| err(&format!("unresolved name: {id}")))?;
+                    *pos += 1; v
+                }
                 _ => return Err(err("expected start function index")),
             };
             module.start = Some(idx);

@@ -2,6 +2,7 @@ use crate::error::DecodeError;
 use crate::instruction::{Instruction, MemArg};
 use crate::types::{BlockType, ValueType};
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_instr_num::keyword_to_instruction;
 
 fn err(msg: &str) -> DecodeError {
@@ -106,7 +107,7 @@ fn parse_memarg(tokens: &[Token], kw: &str) -> (MemArg, usize) {
 
 /// Parse a single instruction from the start of `tokens`.
 /// Returns the instruction and number of tokens consumed.
-pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+pub fn parse_instruction(tokens: &[Token], names: &NameContext) -> Result<(Instruction, usize), DecodeError> {
     let kw = match tokens.first() {
         Some(Token::Keyword(k)) => k.as_str(),
         _ => return Err(err("expected instruction keyword")),
@@ -186,6 +187,8 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
         {
             let idx = match tokens.get(3) {
                 Some(Token::UnsignedInt(n)) => *n as u32,
+                Some(Token::Id(id)) => names.resolve(Namespace::Type, id)
+                    .ok_or_else(|| err(&format!("unresolved type name: {id}")))?,
                 _ => return Err(err("expected type index in call_indirect")),
             };
             // consume: call_indirect ( type N ) = 5 tokens
@@ -200,7 +203,17 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
         | "global.get" | "get_global" | "global.set" | "set_global" => {
             let idx = match tokens.get(1) {
                 Some(Token::UnsignedInt(n)) => *n as u32,
-                _ => return Err(err("expected u32 index after instruction")),
+                Some(Token::Id(id)) => {
+                    let ns = match kw {
+                        "call" => Namespace::Func,
+                        "local.get" | "get_local" | "local.set" | "set_local"
+                        | "local.tee" | "tee_local" => Namespace::Local,
+                        "global.get" | "get_global" | "global.set" | "set_global" => Namespace::Global,
+                        _ => Namespace::Func,
+                    };
+                    names.resolve(ns, id)
+                        .ok_or_else(|| err(&format!("unresolved name: {id}")))?                }
+                _ => return Err(err("expected u32 index or $name after instruction")),
             };
             let instr = match kw {
                 "br" => Instruction::Br(idx),
@@ -245,19 +258,19 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
 /// Parse as many instructions as possible from `tokens`.
 /// Stops at end-of-slice or a non-instruction token (e.g. RParen).
 /// Handles both flat instructions and folded s-expressions.
-pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+pub fn parse_instructions(tokens: &[Token], names: &NameContext) -> Result<(Vec<Instruction>, usize), DecodeError> {
     use crate::wat_parse_fold::parse_folded;
     let mut result = Vec::new();
     let mut pos = 0;
     while pos < tokens.len() {
         match tokens.get(pos) {
             Some(Token::Keyword(_)) => {
-                let (instr, n) = parse_instruction(&tokens[pos..])?;
+                let (instr, n) = parse_instruction(&tokens[pos..], names)?;
                 result.push(instr);
                 pos += n;
             }
             Some(Token::LParen) => {
-                let (instrs, n) = parse_folded(&tokens[pos..])?;
+                let (instrs, n) = parse_folded(&tokens[pos..], names)?;
                 result.extend(instrs);
                 pos += n;
             }

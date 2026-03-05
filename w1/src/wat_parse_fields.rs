@@ -9,6 +9,7 @@ use crate::error::DecodeError;
 use crate::instruction::Instruction;
 use crate::types::*;
 use crate::wat_lexer::Token;
+use crate::wat_names::{NameContext, Namespace};
 use crate::wat_parse_types::*;
 
 fn err(msg: &str) -> DecodeError {
@@ -175,51 +176,92 @@ fn parse_typeuse_index(tokens: &[Token], pos: &mut usize) -> Result<u32, DecodeE
 
 /// Parse a func field body. Returns (type_idx_or_None, inline FuncType, locals, instructions).
 pub fn parse_func_field(
-    tokens: &[Token], pos: &mut usize,
+    tokens: &[Token], pos: &mut usize, names: &mut NameContext,
 ) -> Result<(Option<u32>, FuncType, Vec<LocalEntry>, Vec<Instruction>), DecodeError> {
     if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
     let mut type_idx = None;
     if matches!((tokens.get(*pos), tokens.get(*pos + 1)),
                 (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type") {
         *pos += 2;
-        type_idx = Some(parse_u32(tokens, pos)?);
+        type_idx = Some(resolve_u32_or_name(tokens, pos, names, Namespace::Type)?);
         expect_rparen(tokens, pos)?;
     }
     let (ft, n) = parse_functype(&tokens[*pos..])?;
     *pos += n;
+    // Bind parameter names as locals
+    let mut local_idx = 0u32;
+    {
+        let mut scan = *pos - n;
+        while scan < *pos {
+            if matches!((tokens.get(scan), tokens.get(scan + 1)),
+                        (Some(Token::LParen), Some(Token::Keyword(k))) if k == "param") {
+                scan += 2;
+                if let Some(Token::Id(id)) = tokens.get(scan) {
+                    names.bind(Namespace::Local, id, local_idx);
+                    scan += 1;
+                }
+                while let Ok((_vt, vn)) = parse_valtype(&tokens[scan..]) {
+                    local_idx += 1;
+                    scan += vn;
+                }
+                if matches!(tokens.get(scan), Some(Token::RParen)) { scan += 1; }
+            } else {
+                scan += 1;
+            }
+        }
+    }
     let mut locals = Vec::new();
     while matches!((tokens.get(*pos), tokens.get(*pos + 1)),
                    (Some(Token::LParen), Some(Token::Keyword(k))) if k == "local") {
         *pos += 2;
-        if matches!(tokens.get(*pos), Some(Token::Id(_))) { *pos += 1; }
-        while let Ok((vt, n)) = parse_valtype(&tokens[*pos..]) {
+        if let Some(Token::Id(id)) = tokens.get(*pos) {
+            names.bind(Namespace::Local, id, local_idx);
+            *pos += 1;
+        }
+        while let Ok((vt, vn)) = parse_valtype(&tokens[*pos..]) {
             locals.push(LocalEntry { count: 1, value_type: vt });
-            *pos += n;
+            local_idx += 1;
+            *pos += vn;
         }
         expect_rparen(tokens, pos)?;
     }
     // Parse remaining instructions in the body
-    let (instructions, consumed) = crate::wat_parse_instr::parse_instructions(&tokens[*pos..])?;
+    let (instructions, consumed) = crate::wat_parse_instr::parse_instructions(&tokens[*pos..], names)?;
     *pos += consumed;
     Ok((type_idx, ft, locals, instructions))
 }
 
+fn resolve_u32_or_name(
+    tokens: &[Token], pos: &mut usize, names: &NameContext, ns: Namespace,
+) -> Result<u32, DecodeError> {
+    match tokens.get(*pos) {
+        Some(Token::UnsignedInt(v)) => { *pos += 1; Ok(*v as u32) }
+        Some(Token::Id(id)) => {
+            let idx = names.resolve(ns, id)
+                .ok_or_else(|| err(&format!("unresolved name: {id}")))?;
+            *pos += 1;
+            Ok(idx)
+        }
+        _ => Err(err("expected u32 or $name")),
+    }
+}
+
 /// Parse export field: "name" (desc idx)
-pub fn parse_export_field(tokens: &[Token], pos: &mut usize) -> Result<ExportEntry, DecodeError> {
+pub fn parse_export_field(tokens: &[Token], pos: &mut usize, names: &NameContext) -> Result<ExportEntry, DecodeError> {
     let name = expect_string(tokens, pos)?;
     expect_lparen(tokens, pos)?;
-    let kind = match tokens.get(*pos) {
+    let (kind, ns) = match tokens.get(*pos) {
         Some(Token::Keyword(k)) => match k.as_str() {
-            "func" => ExternalKind::Function,
-            "table" => ExternalKind::Table,
-            "memory" => ExternalKind::Memory,
-            "global" => ExternalKind::Global,
+            "func" => (ExternalKind::Function, Namespace::Func),
+            "table" => (ExternalKind::Table, Namespace::Table),
+            "memory" => (ExternalKind::Memory, Namespace::Memory),
+            "global" => (ExternalKind::Global, Namespace::Global),
             o => return Err(err(&format!("unknown export kind: {o}"))),
         },
         _ => return Err(err("expected export kind")),
     };
     *pos += 1;
-    let index = parse_u32(tokens, pos)?;
+    let index = resolve_u32_or_name(tokens, pos, names, ns)?;
     expect_rparen(tokens, pos)?;
     Ok(ExportEntry { name, kind, index })
 }
