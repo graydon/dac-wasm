@@ -54,9 +54,7 @@ pub fn instantiate(
                 instance.add_global_addr(*addr);
             }
             _ => {
-                return Err(Trap::Other(format!(
-                    "import kind mismatch at index {}", i
-                )));
+                return Err(Trap::Other("import kind mismatch".into()));
             }
         }
     }
