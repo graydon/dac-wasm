@@ -17,6 +17,9 @@ use crate::values::Value;
 // Re-export control-flow types so the public API stays the same.
 pub use crate::exec_control::{BranchTargets, Label, LabelKind, compute_branch_targets};
 
+/// Type alias for a host function callback.
+pub type HostFunc = dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>;
+
 /// A single call frame on the VM call stack.
 #[derive(Debug)]
 pub struct Frame {
@@ -30,12 +33,24 @@ pub struct Frame {
 }
 
 /// The virtual machine state: operand stack, call frames, store, and module instances.
-#[derive(Debug)]
 pub struct Vm {
     pub stack: Vec<Value>,
     pub frames: Vec<Frame>,
     pub store: Store,
     pub modules: Vec<ModuleInstance>,
+    host_funcs: Vec<Box<HostFunc>>,
+}
+
+impl std::fmt::Debug for Vm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vm")
+            .field("stack", &self.stack)
+            .field("frames", &self.frames)
+            .field("store", &self.store)
+            .field("modules", &self.modules)
+            .field("host_funcs", &format_args!("[{} host fns]", self.host_funcs.len()))
+            .finish()
+    }
 }
 
 impl Vm {
@@ -46,12 +61,24 @@ impl Vm {
             frames: Vec::new(),
             store,
             modules,
+            host_funcs: Vec::new(),
         }
     }
 
     /// Return an immutable reference to the store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// Register a host function callback. Returns the index that should be
+    /// stored in `FuncInstance::Host::host_index`.
+    pub fn register_host_func(
+        &mut self,
+        func: Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>,
+    ) -> u32 {
+        let idx = self.host_funcs.len() as u32;
+        self.host_funcs.push(func);
+        idx
     }
 
     /// Invoke a function by its store address, passing the given arguments.
@@ -118,8 +145,52 @@ impl Vm {
                 results.reverse();
                 Ok(results)
             }
-            FuncInstance::Host { type_idx: _, name } => {
-                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            FuncInstance::Host { type_idx, name, host_index } => {
+                // Look up the host callback by index.
+                let callback = self
+                    .host_funcs
+                    .get(host_index as usize)
+                    .ok_or_else(|| Trap::Other(format!(
+                        "host function '{}' (index {}) not registered", name, host_index
+                    )))?;
+
+                // Determine parameter count from the function type.
+                // Use module 0 as fallback for host type resolution.
+                let mod_idx = self.frames.last().map(|f| f.module_idx as usize).unwrap_or(0);
+                let func_type = self
+                    .modules
+                    .get(mod_idx)
+                    .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
+                    .types
+                    .get(type_idx as usize)
+                    .ok_or_else(|| Trap::Other("type index out of bounds".into()))?
+                    .clone();
+
+                let param_count = func_type.params.len();
+                let return_arity = func_type.results.len();
+
+                // Pop arguments from the stack.
+                let mut host_args = Vec::with_capacity(param_count);
+                for _ in 0..param_count {
+                    host_args.push(
+                        self.stack
+                            .pop()
+                            .ok_or_else(|| Trap::Other("stack underflow on host call".into()))?,
+                    );
+                }
+                host_args.reverse();
+
+                // Invoke the host callback (no &mut self borrow conflict).
+                let results = callback(&host_args)?;
+
+                if results.len() != return_arity {
+                    return Err(Trap::Other(format!(
+                        "host function '{}' returned {} values, expected {}",
+                        name, results.len(), return_arity
+                    )));
+                }
+
+                Ok(results)
             }
         }
     }

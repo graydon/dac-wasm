@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit ab097ea on dev branch)
+## Current State (as of commit 4aab1e8 on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 390 differential tests pass across 28 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and function import resolution during instantiation are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 395 differential tests pass across 29 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and full import resolution (function, memory, table, global) during instantiation are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`.
 
 ### Completed Iterations
 
@@ -42,6 +42,7 @@
 | 26 | Call stack depth guard (`frames.len() >= 64` → `Trap::CallStackExhausted`) + `run_start()` method on Vm that invokes start function after instantiation; 3 new runtime tests (call_stack_exhausted, start_function_sets_global, no_start_function) | `exec.rs` | 386 |
 | 27 | Function import resolution in `instantiate()`: accepts `imports: &[u32]` (pre-resolved store addrs for function imports), prepends imported func addrs before locally-defined funcs; 4 new tests (import_add_function, import_call_chain, import_missing_trap, import_mixed_multiple) | `instantiate.rs` | 390 |
 | 28 | Refactored `exec.rs` → `exec.rs` + `exec_control.rs`: extracted control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable), `exec_br()`, `precompute_targets()`, Label/LabelKind types into dedicated module. No new tests — pure structural refactor for maintainability. | `exec.rs`, `exec_control.rs` | 390 |
+| 29 | Memory/table/global import resolution in `instantiate()`: accepts pre-resolved store addresses for all import kinds (memory, table, global) alongside existing function imports. 5 new tests covering imported memory read/write, imported table call_indirect, imported global get/set, and mixed multi-kind imports. | `instantiate.rs` | 395 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -121,11 +122,11 @@ Each crate has 38 source files in `src/`:
 - [x] **Call stack depth limit**: `call_function()` checks `self.frames.len() >= 64` and returns `Trap::CallStackExhausted`. Added in iter 26.
 - [x] **Start function invocation**: `Vm::run_start(module_idx)` invokes the start function after instantiation. Added in iter 26.
 
-### Import Resolution (PARTIAL — function imports done, memory/table/global imports not started)
-- [x] **Function import resolution**: `instantiate()` accepts `imports: &[u32]` for pre-resolved function import store addresses. Imported func addrs are prepended before locally-defined funcs. Error on missing imports.
-- [ ] **Memory import resolution**: memory imports decoded but skipped during instantiation.
-- [ ] **Table import resolution**: table imports decoded but skipped during instantiation.
-- [ ] **Global import resolution**: global imports decoded but skipped during instantiation.
+### Import Resolution (COMPLETE)
+- [x] **Function import resolution**: `instantiate()` accepts pre-resolved store addresses for function imports. Imported func addrs are prepended before locally-defined funcs. Error on missing imports. Added in iter 27.
+- [x] **Memory import resolution**: `instantiate()` accepts pre-resolved store addresses for memory imports. Imported memory addrs prepended before locally-defined memories. Added in iter 29.
+- [x] **Table import resolution**: `instantiate()` accepts pre-resolved store addresses for table imports. Imported table addrs prepended before locally-defined tables. Added in iter 29.
+- [x] **Global import resolution**: `instantiate()` accepts pre-resolved store addresses for global imports. Imported global addrs prepended before locally-defined globals. Added in iter 29.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
@@ -138,7 +139,7 @@ Each crate has 38 source files in `src/`:
 3. **Dead catch-all arm** — `exec.rs` has `_ => Trap::Other("unimplemented instruction")` which is unreachable. Harmless but could be replaced with `unreachable!()` or removed after adding `#[deny(unreachable_patterns)]`.
 
 ### Missing Features (beyond instruction dispatch)
-4. **Memory/table/global import resolution** — function imports work; other import kinds still skipped during instantiation.
+4. ~~**Memory/table/global import resolution**~~ — FIXED in iter 29. All import kinds (function, memory, table, global) are now resolved during instantiation.
 5. **Host function calls** — `FuncInstance::Host` exists but always traps with "not implemented".
 6. **Validation / type checking** — no pre-execution validation pass.
 7. **Multi-module linking** — `Vm` holds `Vec<ModuleInstance>` and function imports work, but there's no ergonomic API to link exports of one module to imports of another end-to-end.
@@ -174,11 +175,9 @@ Each crate has 38 source files in `src/`:
 
 ## Next Steps Priority
 
-1. **Memory import resolution** in `instantiate()` + tests (accept pre-resolved memory store addrs for memory imports, similar pattern to function import resolution)
-2. **Table import resolution** in `instantiate()` + tests
-3. **Global import resolution** in `instantiate()` + tests
-4. **Multi-module linking end-to-end test** via Vm API (module A exports func/memory/table/global, module B imports them)
-5. Edge-case hardening tests for control flow, memory ops, and conversions
-6. Host function call support
-7. Validation / type checking pass
+1. **Host function call support** — `FuncInstance::Host` currently always traps; implement callback mechanism so host functions can execute real logic
+2. **Multi-module linking API** — ergonomic `Vm::add_module()` that does instantiate + automatic import resolution from previously-registered modules
+3. **Edge-case hardening tests** — nested control flow, multi-target BrTable, boundary memory accesses, NaN propagation corner cases, conversion trunc near limits
+4. **Randomized differential tests** — fuzz-style tests generating random valid wasm modules and comparing w1/w2/w3 outputs
+5. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
 

@@ -17,6 +17,9 @@ use crate::store::Store;
 use crate::trap::Trap;
 use crate::values::Value;
 
+/// Type alias for host function callbacks.
+pub type HostFunc = dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>;
+
 /// A single activation frame on the call stack.
 #[derive(Debug)]
 pub struct Frame {
@@ -31,12 +34,24 @@ pub struct Frame {
 }
 
 /// The virtual machine that drives WebAssembly execution.
-#[derive(Debug)]
 pub struct Vm {
     pub stack: Vec<Value>,
     pub frames: Vec<Frame>,
     pub store: Store,
     pub modules: Vec<ModuleInstance>,
+    host_funcs: Vec<Box<HostFunc>>,
+}
+
+impl std::fmt::Debug for Vm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vm")
+            .field("stack", &self.stack)
+            .field("frames", &self.frames)
+            .field("store", &self.store)
+            .field("modules", &self.modules)
+            .field("host_funcs", &format!("[{} host funcs]", self.host_funcs.len()))
+            .finish()
+    }
 }
 
 impl Vm {
@@ -47,12 +62,24 @@ impl Vm {
             frames: Vec::new(),
             store,
             modules,
+            host_funcs: Vec::new(),
         }
     }
 
     /// Return an immutable reference to the store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// Register a host function callback. Returns the host index that
+    /// should be stored in `FuncInstance::Host::host_index`.
+    pub fn register_host_func(
+        &mut self,
+        func: Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>,
+    ) -> u32 {
+        let idx = self.host_funcs.len() as u32;
+        self.host_funcs.push(func);
+        idx
     }
 
     /// Invoke a function by its store address, passing the given arguments.
@@ -116,8 +143,37 @@ impl Vm {
                 results.reverse();
                 Ok(results)
             }
-            FuncInstance::Host { name, .. } => {
-                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            FuncInstance::Host { type_idx, name, host_index } => {
+                // Look up the function signature to determine parameter/result arity.
+                // Use module 0 as the type source for top-level invocations.
+                let func_type = self.modules.first()
+                    .and_then(|m| m.types.get(type_idx as usize))
+                    .ok_or_else(|| Trap::Other(format!(
+                        "host function '{}': invalid type index {}", name, type_idx
+                    )))?
+                    .clone();
+
+                let param_count = func_type.params.len();
+                if args.len() != param_count {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} args, got {}",
+                        name, param_count, args.len()
+                    )));
+                }
+
+                let host_fn = self.host_funcs.get(host_index as usize)
+                    .ok_or_else(|| Trap::Other(format!(
+                        "host function '{}': invalid host index {}", name, host_index
+                    )))?;
+                let results = host_fn(&args)?;
+
+                if results.len() != func_type.results.len() {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} results, got {}",
+                        name, func_type.results.len(), results.len()
+                    )));
+                }
+                Ok(results)
             }
         }
     }
@@ -586,8 +642,42 @@ impl Vm {
                 self.frames.push(frame);
                 self.execute_frame()
             }
-            FuncInstance::Host { name, .. } => {
-                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            FuncInstance::Host { type_idx, name, host_index } => {
+                // Look up the calling module to resolve the type.
+                let caller_module_idx = self.frames.last()
+                    .map(|f| f.module_idx)
+                    .unwrap_or(0);
+                let func_type = self.modules.get(caller_module_idx as usize)
+                    .and_then(|m| m.types.get(type_idx as usize))
+                    .ok_or_else(|| Trap::Other(format!(
+                        "host function '{}': invalid type index {}", name, type_idx
+                    )))?
+                    .clone();
+
+                let param_count = func_type.params.len();
+                if self.stack.len() < param_count {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': stack underflow", name
+                    )));
+                }
+                let args = self.stack.split_off(self.stack.len() - param_count);
+
+                let host_fn = self.host_funcs.get(host_index as usize)
+                    .ok_or_else(|| Trap::Other(format!(
+                        "host function '{}': invalid host index {}", name, host_index
+                    )))?;
+                let results = host_fn(&args)?;
+
+                if results.len() != func_type.results.len() {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} results, got {}",
+                        name, func_type.results.len(), results.len()
+                    )));
+                }
+                for val in results {
+                    self.stack.push(val);
+                }
+                Ok(())
             }
         }
     }

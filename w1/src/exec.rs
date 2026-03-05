@@ -19,13 +19,28 @@ pub struct Frame {
     pub labels: Vec<Label>,
 }
 
+/// A boxed host function callback.
+pub type HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>;
+
 /// The virtual machine state.
-#[derive(Debug)]
 pub struct Vm {
     pub stack: Vec<Value>,
     pub frames: Vec<Frame>,
     pub store: Store,
     pub modules: Vec<ModuleInstance>,
+    host_funcs: Vec<HostFunc>,
+}
+
+impl std::fmt::Debug for Vm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vm")
+            .field("stack", &self.stack)
+            .field("frames", &self.frames)
+            .field("store", &self.store)
+            .field("modules", &self.modules)
+            .field("host_funcs", &format!("[{} host funcs]", self.host_funcs.len()))
+            .finish()
+    }
 }
 
 impl Vm {
@@ -36,7 +51,16 @@ impl Vm {
             frames: Vec::new(),
             store,
             modules,
+            host_funcs: Vec::new(),
         }
+    }
+
+    /// Register a host function callback. Returns the index that can be
+    /// used as the `host_index` field in `FuncInstance::Host`.
+    pub fn register_host_func(&mut self, func: HostFunc) -> u32 {
+        let idx = self.host_funcs.len() as u32;
+        self.host_funcs.push(func);
+        idx
     }
 
     /// Return an immutable reference to the store.
@@ -102,8 +126,42 @@ impl Vm {
                 results.reverse();
                 Ok(results)
             }
-            FuncInstance::Host { name, .. } => {
-                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            FuncInstance::Host {
+                type_idx,
+                module_idx,
+                host_index,
+                name,
+            } => {
+                let module = self
+                    .modules
+                    .get(module_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid module index".into()))?;
+                let func_type = module
+                    .types
+                    .get(type_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid type index".into()))?;
+                let return_arity = func_type.results.len();
+                let param_count = func_type.params.len();
+                if args.len() != param_count {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} args, got {}",
+                        name, param_count, args.len()
+                    )));
+                }
+                let host_fn = self
+                    .host_funcs
+                    .get(host_index as usize)
+                    .ok_or_else(|| {
+                        Trap::Other(format!("host function '{}' not registered", name))
+                    })?;
+                let results = host_fn(&args)?;
+                if results.len() != return_arity {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} results, got {}",
+                        name, return_arity, results.len()
+                    )));
+                }
+                Ok(results)
             }
         }
     }
@@ -246,11 +304,16 @@ impl Vm {
                                 .and_then(|m| m.types.get(*ft as usize))
                                 .ok_or_else(|| Trap::Other("invalid type index".into()))?
                                 .clone(),
-                            FuncInstance::Host { .. } => {
-                                return Err(Trap::Other(
-                                    "host call_indirect not supported".into(),
-                                ));
-                            }
+                            FuncInstance::Host {
+                                type_idx: ft,
+                                module_idx: mi,
+                                ..
+                            } => self
+                                .modules
+                                .get(*mi as usize)
+                                .and_then(|m| m.types.get(*ft as usize))
+                                .ok_or_else(|| Trap::Other("invalid type index".into()))?
+                                .clone(),
                         }
                     };
                     if expected_type != actual_type {
@@ -535,8 +598,41 @@ impl Vm {
                 self.execute_frame()?;
                 Ok(())
             }
-            FuncInstance::Host { name, .. } => {
-                Err(Trap::Other(format!("host function '{}' not implemented", name)))
+            FuncInstance::Host {
+                type_idx,
+                module_idx,
+                host_index,
+                name,
+            } => {
+                let module = self
+                    .modules
+                    .get(module_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid module index".into()))?;
+                let func_type = module
+                    .types
+                    .get(type_idx as usize)
+                    .ok_or_else(|| Trap::Other("invalid type index".into()))?;
+                let param_count = func_type.params.len();
+                let return_arity = func_type.results.len();
+                if self.stack.len() < param_count {
+                    return Err(Trap::Other("stack underflow on host call".into()));
+                }
+                let args = self.stack.split_off(self.stack.len() - param_count);
+                let host_fn = self
+                    .host_funcs
+                    .get(host_index as usize)
+                    .ok_or_else(|| {
+                        Trap::Other(format!("host function '{}' not registered", name))
+                    })?;
+                let results = host_fn(&args)?;
+                if results.len() != return_arity {
+                    return Err(Trap::Other(format!(
+                        "host function '{}': expected {} results, got {}",
+                        name, return_arity, results.len()
+                    )));
+                }
+                self.stack.extend(results);
+                Ok(())
             }
         }
     }

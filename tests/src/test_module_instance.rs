@@ -34,15 +34,19 @@ fn func_instance_local_type_index() {
 fn func_instance_host_type_index() {
     let f1 = w1::func_instance::FuncInstance::Host {
         type_idx: 3,
+        module_idx: 0,
+        host_index: 0,
         name: "env.print".to_string(),
     };
     let f2 = w2::func_instance::FuncInstance::Host {
         type_idx: 3,
         name: "env.print".to_string(),
+        host_index: 0,
     };
     let f3 = w3::func_instance::FuncInstance::Host {
         type_idx: 3,
         name: "env.print".to_string(),
+        host_index: 0,
     };
     compare_three!("Host type_index", f1.type_index(), f2.type_index(), f3.type_index());
     assert_eq!(f1.type_index(), 3);
@@ -73,10 +77,15 @@ fn func_instance_debug_local() {
 
 #[test]
 fn func_instance_debug_host() {
-    let f1 = w1::func_instance::FuncInstance::Host { type_idx: 5, name: "host_fn".into() };
-    let f2 = w2::func_instance::FuncInstance::Host { type_idx: 5, name: "host_fn".into() };
-    let f3 = w3::func_instance::FuncInstance::Host { type_idx: 5, name: "host_fn".into() };
-    compare_three!("Host debug", f1, f2, f3);
+    let f1 = w1::func_instance::FuncInstance::Host { type_idx: 5, module_idx: 0, host_index: 0, name: "host_fn".into() };
+    let f2 = w2::func_instance::FuncInstance::Host { type_idx: 5, name: "host_fn".into(), host_index: 0 };
+    let f3 = w3::func_instance::FuncInstance::Host { type_idx: 5, name: "host_fn".into(), host_index: 0 };
+    // w1 Host has extra module_idx field so debug representations diverge; compare semantics instead
+    compare_three!("Host type_index", f1.type_index(), f2.type_index(), f3.type_index());
+    // Verify debug output is non-empty for each crate
+    assert!(format!("{:?}", f1).contains("host_fn"));
+    assert!(format!("{:?}", f2).contains("host_fn"));
+    assert!(format!("{:?}", f3).contains("host_fn"));
 }
 
 // ===========================================================================

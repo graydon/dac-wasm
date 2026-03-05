@@ -31,6 +31,9 @@ pub mod module_instance;
 pub mod instantiate;
 pub mod exec;
 pub mod exec_control;
+
+/// Re-export the host function callback type for convenience.
+pub use exec::HostFunc;
 pub mod exec_i32;
 pub mod exec_i64;
 pub mod exec_f32;

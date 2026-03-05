@@ -14,10 +14,11 @@ pub enum FuncInstance {
         /// Non-parameter local variable types (zero-initialized at call time).
         locals: Vec<ValueType>,
     },
-    /// A host-provided function (stub).
+    /// A host-provided function.
     Host {
         type_idx: u32,
         name: String,
+        host_index: u32,
     },
 }
 

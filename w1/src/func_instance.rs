@@ -13,9 +13,11 @@ pub enum FuncInstance {
         code: Vec<Instruction>,
         locals: Vec<(u32, ValueType)>,
     },
-    /// A host-provided function (stub for now).
+    /// A host-provided function backed by a registered callback.
     Host {
         type_idx: u32,
+        module_idx: u32,
+        host_index: u32,
         name: String,
     },
 }
