@@ -10,3 +10,7 @@ pub mod opcode;
 pub mod sections;
 pub mod decode_import;
 pub mod decode_function;
+pub mod decode_table;
+pub mod decode_memory;
+pub mod decode_export;
+pub mod decode_start;

@@ -1,8 +1,12 @@
 // WebAssembly interpreter implementation 2
 
 pub mod binary;
+pub mod decode_export;
 pub mod decode_function;
 pub mod decode_import;
+pub mod decode_memory;
+pub mod decode_start;
+pub mod decode_table;
 pub mod decode_type;
 pub mod error;
 pub mod module_header;

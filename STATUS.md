@@ -55,8 +55,8 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 ### Module Structure (12 sections)
 - [x] Module preamble (magic `\0asm` + version)
 - [x] Type section (section 1) — function signature declarations
-- [ ] Import section (section 2) — function/table/memory/global imports
-- [ ] Function section (section 3) — signature indices for internal functions
+- [x] Import section (section 2) — function/table/memory/global imports
+- [x] Function section (section 3) — signature indices for internal functions
 - [ ] Table section (section 4) — indirect call tables (max 1 in MVP)
 - [ ] Memory section (section 5) — linear memory attributes (max 1 in MVP)
 - [ ] Global section (section 6) — global variable declarations
@@ -71,8 +71,8 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
 - [x] Section parsing (id + payload_len + payload)
 - [x] Type section decoding
-- [ ] Import section decoding
-- [ ] Function section decoding
+- [x] Import section decoding
+- [x] Function section decoding
 - [ ] Table section decoding
 - [ ] Memory section decoding
 - [ ] Global section decoding
@@ -142,85 +142,103 @@ All three crates implement `decode_type.rs` with:
 
 **Differential tests** (87 tests total, all passing): `test_decode_type.rs` added — covering empty type section, single/multi function types, invalid form byte, invalid value types, return_count > 1, truncated payload, trailing bytes.
 
+### Iteration 5 — Function Section (id=3) + Import Section (id=2) Decoding (COMPLETE, commit c32dc57)
+All three crates implement `decode_function.rs` and `decode_import.rs` with:
+
+- **decode_function_section(data: &[u8]) → Result<Vec<u32>, DecodeError>** — reads count, then count type indices (varuint32 each). Validates payload fully consumed.
+- **decode_import_section(data: &[u8]) → Result<Vec<ImportEntry>, DecodeError>** — reads count, then per entry: module_name (len-prefixed UTF-8), field_name, kind byte, kind-specific payload (Function→type index, Table→table_type, Memory→memory_type, Global→global_type). Validates payload fully consumed.
+- **ImportEntry** struct and **ImportKind** enum added to types.
+- **Shared helpers** in each decode_import.rs: `decode_limits`, `decode_table_type`, `decode_memory_type`, `decode_global_type` — reusable by upcoming Table/Memory/Global section decoders.
+
+**Differential tests** (104 tests total, all passing): `test_decode_function.rs`, `test_decode_import.rs` added.
+
 ## Next Task
 
-**Iteration 5 — Function Section (id=3) + Import Section (id=2) Decoding**
+**Iteration 6 — Table (id=4), Memory (id=5), Export (id=7), Start (id=8) Section Decoders**
 
-These two sections are the next logical step: Function is trivial (vec of u32 indices), and Import is needed alongside Function to establish the full function index space.
+These four sections are the simplest remaining decoders. All helpers already exist in `decode_import.rs` (`decode_limits`, `decode_table_type`, `decode_memory_type`). Each decoder is a thin wrapper.
 
-### Function Section (id=3)
+### Table Section (id=4)
 
-Add `decode_function_section(payload: &[u8]) → Result<Vec<u32>, DecodeError>` to each crate:
+Add `decode_table_section(payload: &[u8]) → Result<Vec<TableType>, DecodeError>`:
+
+1. Read `count` (varuint32) — must be ≤ 1 in MVP
+2. For each entry, call existing `decode_table_type(reader)`
+3. Validate payload fully consumed
+
+### Memory Section (id=5)
+
+Add `decode_memory_section(payload: &[u8]) → Result<Vec<MemoryType>, DecodeError>`:
+
+1. Read `count` (varuint32) — must be ≤ 1 in MVP
+2. For each entry, call existing `decode_memory_type(reader)`
+3. Validate payload fully consumed
+
+### Export Section (id=7)
+
+Add `ExportEntry` struct to types:
+```
+ExportEntry {
+    field_name: String,
+    kind: ExternalKind,
+    index: u32,
+}
+```
+
+Add `decode_export_section(payload: &[u8]) → Result<Vec<ExportEntry>, DecodeError>`:
 
 1. Read `count` (varuint32)
-2. Read `count` type indices (each varuint32) — these are indices into the Type section
-3. Validate payload fully consumed (no trailing bytes)
+2. Per entry: read field_len + field_str (UTF-8), kind byte (`ExternalKind::from_byte`), index (varuint32)
+3. Validate payload fully consumed
 
-No semantic validation at this stage (index range checking belongs in a future validation pass).
+### Start Section (id=8)
 
-### Import Section (id=2)
+Add `decode_start_section(payload: &[u8]) → Result<u32, DecodeError>`:
 
-Add an `ImportEntry` struct and `decode_import_section(payload: &[u8]) → Result<Vec<ImportEntry>, DecodeError>` to each crate:
+1. Read `index` (varuint32) — the start function index
+2. Validate payload fully consumed (no trailing bytes)
 
-```
-ImportEntry {
-    module_name: String,
-    field_name: String,
-    kind: ImportKind,
-}
+This is the simplest section: just a single varuint32.
 
-ImportKind {
-    Function(u32),       // type index
-    Table(TableType),
-    Memory(MemoryType),
-    Global(GlobalType),
-}
-```
+### Why these four together
 
-Decoding steps per entry:
-1. Read `module_len` (varuint32), then `module_str` (module_len bytes, UTF-8)
-2. Read `field_len` (varuint32), then `field_str` (field_len bytes, UTF-8)
-3. Read `kind` byte (external_kind: 0=Function, 1=Table, 2=Memory, 3=Global)
-4. Based on kind:
-   - Function → read type index (varuint32)
-   - Table → read elem_type (varint7, must be 0x70=anyfunc) + resizable_limits
-   - Memory → read resizable_limits
-   - Global → read value_type + mutability (varuint1)
-5. Validate payload fully consumed after all entries
-
-Helper needed: `decode_resizable_limits(reader) → Result<Limits, DecodeError>` — read flags (varuint32), initial (varuint32), optional maximum if flags & 0x1. This helper will be reused by Table/Memory section decoders later.
-
-### Shared concerns
-
-- Both decoders reuse existing `BinaryReader` / LEB128 primitives from `binary.rs`
-- Both reuse existing types (`Limits`, `TableType`, `MemoryType`, `GlobalType`, `ExternalKind`) from `types.rs`
-- New `ImportEntry` / `ImportKind` types go in `types.rs` (or a new `imports.rs`)
-- UTF-8 validation on import strings: reject invalid UTF-8 with `DecodeError`
-
-### Differential test plan (~15–20 new tests)
-
-**Function section tests:**
-- Empty function section (count=0) → empty vec
-- Single type index
-- Multiple type indices (various values)
-- Truncated payload (count says N, fewer indices present)
-- Extra trailing bytes → error
-
-**Import section tests:**
-- Empty import section (count=0) → empty vec
-- Single function import: ("env", "print", Function(0))
-- Single table import with limits
-- Single memory import with limits (with and without maximum)
-- Single global import (immutable i32)
-- Multiple mixed imports
-- Invalid external_kind byte → error
-- Invalid elem_type in table import → error
-- Truncated module name → error
-- Truncated payload mid-entry → error
-- Extra trailing bytes → error
+- **Table + Memory** are trivially vec-of-existing-type using helpers that already exist.
+- **Export** is a simple name + kind + index struct, using existing `ExternalKind::from_byte`.
+- **Start** is a single varuint32.
+- All four avoid `init_expr` complexity (needed by Global, Element, Data).
+- Combined, they add 4 small decoder functions — similar scope to iteration 5.
 
 ### Where to put new code
 
-- `w1/src/decode_type.rs` (or new `decode_func.rs` / `decode_import.rs`) — or extend existing `decode_type.rs` into a broader `decode.rs`
-- Recommendation: keep each decoder in its own file for clarity — e.g. `decode_function.rs`, `decode_import.rs`
-- `tests/src/test_function_section.rs`, `tests/src/test_import_section.rs`
+- New files per crate: `decode_table.rs`, `decode_memory.rs`, `decode_export.rs`, `decode_start.rs`  
+  (alternatively, group Table+Memory into one file since they're one-liners)
+- Re-export from `lib.rs` in each crate
+- New test files: `tests/src/test_decode_table.rs`, `tests/src/test_decode_memory.rs`, `tests/src/test_decode_export.rs`, `tests/src/test_decode_start.rs`
+
+### Differential test plan (~15–20 new tests)
+
+**Table section tests:**
+- Empty table section (count=0) → empty vec
+- Single table (anyfunc, limits with/without max)
+- Invalid elem_type → error
+- count > 1 → error (MVP constraint) — *or* defer MVP validation; just decode
+- Truncated / trailing bytes → error
+
+**Memory section tests:**
+- Empty memory section (count=0) → empty vec
+- Single memory (limits with/without max)
+- count > 1 → error (MVP constraint) — *or* defer
+- Truncated / trailing bytes → error
+
+**Export section tests:**
+- Empty export section (count=0) → empty vec
+- Single function export
+- Multiple mixed exports (function, table, memory, global)
+- Invalid kind byte → error
+- Truncated name / payload → error
+- Trailing bytes → error
+
+**Start section tests:**
+- Valid start index (small, large values)
+- Trailing bytes → error
+- Empty payload → error (truncated)
