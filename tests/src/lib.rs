@@ -34,3 +34,7 @@ mod test_decode_start;
 mod test_decode_init_expr;
 #[cfg(test)]
 mod test_decode_global;
+#[cfg(test)]
+mod test_decode_element;
+#[cfg(test)]
+mod test_decode_data;
