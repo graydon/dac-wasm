@@ -86,3 +86,5 @@ mod test_exec_runtime;
 mod test_host_func;
 #[cfg(test)]
 mod test_multi_module;
+#[cfg(test)]
+mod test_fuzz_int;
