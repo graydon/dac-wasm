@@ -20,45 +20,47 @@ choices to make any implementation.
 
 Your strategy for implementation will be to run in a loop:
 
-  0. Run a subagent to do any minor administrative tasks necessary to "get
+  1. Run a subagent to do any minor administrative tasks necessary to "get
      ready" for an iteration of the loop. This might include minor housekeeping
      to project scaffolding, adjusting git settings or cargo settings, and
      factoring out code helpers that are used in multiple places in the
      testsuite.
 
-  1. Run a subagent that surveys the existing 3 crates and the specs and reads
+  2. Run a subagent that surveys the existing 3 crates and the specs and reads
      the recent git history and decides on the next-most-important _small_
      increment of work to do. It should read (if it exists) and rewrite a
      STATUS.md document tracks the status to help orient it each time through
      the loop. It should return a 1-sentence summary of the state and the next
-     task to you.
+     task to you. This agent should also detect if any files in the 3 crates are
+     over their size target, and if so recommend to the subagent(s) in question
+     that they split the file into additional modules as part of their work.
 
-  2. Launch 3 subagents in parallel, each scoped to one of the 3 directories, to
+  3. Launch 3 subagents in parallel, each scoped to one of the 3 directories, to
      implement the next task. They are _not_ to compile or run the code, just
      write an increment of functionality. Crucially you should instruct all 3 to
      write _compatible_ functions, in terms of their inputs and outputs.
 
-  3. Once they return, run a subagent that compiles the workspace and fixes any
+  4. Once they return, run a subagent that compiles the workspace and fixes any
      obvious compilation-blocking issues.
 
-  4. Once the code compiles, commit the code; this is to allow someone reading
+  5. Once the code compiles, commit the code; this is to allow someone reading
      the development history to see differences in implementation before testing
      reconciles and/or eliminates them.
 
-  5. Next run a subagent that writes a unit test that compares the functionality
+  6. Next run a subagent that writes a unit test that compares the functionality
      of new increment of work across the 3 implementations by feeding the same
      input to all 3 and comparing their outputs.
 
-  6. Run a subagent that runs this unit test and compares the outputs, and if 2
+  7. Run a subagent that runs this unit test and compares the outputs, and if 2
      agree but 1 disagrees, treats that as a bug and fixes the disagreeing
      implementation. If all 3 disagree, the subagent should say so.
 
-  7. If all 3 agree, commit the iteration to git. If all 3 disagree, restart
+  8. If all 3 agree, commit the iteration to git. If all 3 disagree, restart
      the iteration by clearing state back to the last commit (git checkout .).
      Make sure you set the author to your own model name and disable GPG signing
      of the commit.
 
-  8. Re-read PLAN.md and inject it into your context. You should always have
+  9. Re-read PLAN.md and inject it into your context. You should always have
      a copy of PLAN.md near at hand in your context so you do not forget it
      when you compact or summarize the conversation.
 
