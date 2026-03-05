@@ -27,6 +27,19 @@ Each crate has: `lib.rs` (re-exports modules), `types.rs`, `values.rs`, `opcode.
 
 **Differential tests** (28 tests, all passing): `test_value_type.rs`, `test_values.rs`, `test_opcode.rs`, `test_external_kind.rs` — each test exercises the same operation across w1/w2/w3 and asserts identical results.
 
+### Iteration 2 — Binary Decoding Foundation: LEB128 + Module Header (COMPLETE, commit bc00795)
+All three crates (w1, w2, w3) implement `binary.rs` with:
+
+- **LEB128 decoding**: `decode_varuint32`, `decode_varint32`, `decode_varint64`, `decode_varuint7`, `decode_varuint1`
+- **LEB128 encoding**: matching encode functions for round-trip testing
+- **Module header validation**: read magic `\0asm` + version `0x01`, reject invalid
+- **Error types**: `error.rs` with `DecodeError` for binary reader failures
+- **Module header struct**: `module_header.rs` with `ModuleHeader` and `validate_header`
+
+Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
+
+**Differential tests** (66 tests total, all passing): `test_leb128.rs`, `test_module_header.rs` added — covering LEB128 round-trips (edge cases: 0, max, negative, multi-byte), valid/invalid headers.
+
 ## Full MVP Scope (from spec)
 
 ### Core Types
@@ -40,7 +53,7 @@ Each crate has: `lib.rs` (re-exports modules), `types.rs`, `values.rs`, `opcode.
 - [x] Resizable limits (flags, initial, optional maximum)
 
 ### Module Structure (12 sections)
-- [ ] Module preamble (magic `\0asm` + version)
+- [x] Module preamble (magic `\0asm` + version)
 - [ ] Type section (section 1) — function signature declarations
 - [ ] Import section (section 2) — function/table/memory/global imports
 - [ ] Function section (section 3) — signature indices for internal functions
@@ -55,7 +68,7 @@ Each crate has: `lib.rs` (re-exports modules), `types.rs`, `values.rs`, `opcode.
 - [ ] Custom/Name section (section 0) — ignored by validation
 
 ### Binary Decoding
-- [ ] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
+- [x] LEB128 encoding (varuint32, varint32, varint64, varuint7, varuint1)
 - [ ] Section parsing (id + payload_len + payload)
 - [ ] Type section decoding
 - [ ] Import section decoding
@@ -114,17 +127,23 @@ Each crate has: `lib.rs` (re-exports modules), `types.rs`, `values.rs`, `opcode.
 
 ## Next Task
 
-**Iteration 2 — Binary Decoding Foundation: LEB128 + Module Header**
+**Iteration 3 — Section Parsing**
 
-Add a `binary.rs` module to each crate implementing:
+Add a `sections.rs` module (or extend `binary.rs`) in each crate implementing:
 
-1. **LEB128 decoding** — `decode_varuint32`, `decode_varint32`, `decode_varint64`, `decode_varuint7`, `decode_varuint1` (unsigned and signed variable-length integers per spec §Data Types). Each function takes `&[u8]` + offset, returns decoded value + new offset (or error).
-2. **LEB128 encoding** (for test round-tripping) — matching encode functions.
-3. **Module header validation** — read magic number (`0x6d736100` = `\0asm`) and version (`0x01`) from the first 8 bytes, returning an error for invalid magic or unsupported version.
-4. **Section framing** — parse a section header (id as `varuint7`, payload_len as `varuint32`) without interpreting the payload. Return a `RawSection { id, payload: &[u8] }` or similar.
+1. **RawSection struct** — `RawSection { id: u8, payload: &[u8] }` (or owned equivalent) representing one parsed section with its ID and raw payload bytes.
+2. **SectionId enum/constants** — Custom=0, Type=1, Import=2, Function=3, Table=4, Memory=5, Global=6, Export=7, Start=8, Element=9, Code=10, Data=11. Unknown IDs > 11 should be an error.
+3. **parse_sections()** — given a byte slice starting after the 8-byte module header, iterate through sections by reading `id` (varuint7) + `payload_len` (varuint32) + payload bytes. Return `Vec<RawSection>` or error.
+4. **Section ordering validation** — known sections (1–11) must appear in ascending order of ID; each known section may appear at most once. Custom sections (id=0) may appear anywhere and multiple times. Out-of-order or duplicate known sections → error.
+5. **Payload bounds checking** — if `payload_len` extends past end of input, return error. The end of the last section must coincide with the end of the byte slice.
 
 All three implementations must produce identical results for identical inputs. Differential tests should cover:
-- LEB128 round-trip for edge cases (0, 1, max varuint32, negative varint32/64, multi-byte encodings)
-- Valid module header acceptance
-- Invalid magic / wrong version rejection
-- Section header parsing from a byte sequence
+- Empty module (header only, no sections) → empty vec
+- Single known section (e.g., Type section with dummy payload)
+- Multiple sections in correct order
+- Out-of-order known sections → error
+- Duplicate known section → error
+- Custom sections interspersed freely
+- Payload length exceeding available bytes → error
+- Truncated section header → error
+- All 11 known section IDs present in order

@@ -4,5 +4,6 @@ pub mod binary;
 pub mod error;
 pub mod module_header;
 pub mod opcode;
+pub mod sections;
 pub mod types;
 pub mod values;

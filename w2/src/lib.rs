@@ -6,3 +6,4 @@ pub mod module_header;
 pub mod types;
 pub mod values;
 pub mod opcode;
+pub mod sections;
