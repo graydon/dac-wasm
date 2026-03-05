@@ -3,6 +3,7 @@
 use crate::exec_i32;
 use crate::exec_i64;
 use crate::exec_f32;
+use crate::exec_f64;
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
@@ -327,6 +328,29 @@ impl Vm {
                 | Instruction::F32Min
                 | Instruction::F32Max
                 | Instruction::F32Copysign => exec_f32::exec_f32(&mut self.stack, &instr)?,
+
+                // ---- f64 comparison ----
+                Instruction::F64Eq
+                | Instruction::F64Ne
+                | Instruction::F64Lt
+                | Instruction::F64Gt
+                | Instruction::F64Le
+                | Instruction::F64Ge
+                // ---- f64 arithmetic ----
+                | Instruction::F64Abs
+                | Instruction::F64Neg
+                | Instruction::F64Ceil
+                | Instruction::F64Floor
+                | Instruction::F64Trunc
+                | Instruction::F64Nearest
+                | Instruction::F64Sqrt
+                | Instruction::F64Add
+                | Instruction::F64Sub
+                | Instruction::F64Mul
+                | Instruction::F64Div
+                | Instruction::F64Min
+                | Instruction::F64Max
+                | Instruction::F64Copysign => exec_f64::exec_f64(&mut self.stack, &instr)?,
 
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));

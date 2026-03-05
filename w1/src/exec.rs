@@ -277,6 +277,18 @@ impl Vm {
                     crate::exec_f32::exec_f32(&mut self.stack, &instr)?;
                 }
 
+                Instruction::F64Abs | Instruction::F64Neg
+                | Instruction::F64Ceil | Instruction::F64Floor
+                | Instruction::F64Trunc | Instruction::F64Nearest | Instruction::F64Sqrt
+                | Instruction::F64Add | Instruction::F64Sub | Instruction::F64Mul
+                | Instruction::F64Div | Instruction::F64Min | Instruction::F64Max
+                | Instruction::F64Copysign
+                | Instruction::F64Eq | Instruction::F64Ne
+                | Instruction::F64Lt | Instruction::F64Gt
+                | Instruction::F64Le | Instruction::F64Ge => {
+                    crate::exec_f64::exec_f64(&mut self.stack, &instr)?;
+                }
+
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));
                 }
