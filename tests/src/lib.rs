@@ -116,3 +116,5 @@ mod test_wat_labels;
 mod test_wat_inline_export;
 #[cfg(test)]
 mod test_wat_stress;
+#[cfg(test)]
+mod test_trunc_boundary;
