@@ -4,6 +4,7 @@ use crate::decode_import::ImportKind;
 use crate::decode_init_expr::InitExpr;
 use crate::func_instance::FuncInstance;
 use crate::global::GlobalInstance;
+pub use crate::import_value::ImportValue;
 use crate::instruction::parse_instructions;
 use crate::memory::Memory;
 use crate::module::Module;
@@ -25,27 +26,38 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 }
 
 /// Instantiate a decoded module, populating the store and returning a ModuleInstance.
-/// `imports` provides pre-resolved store addresses for each function import, in order.
+/// `imports` provides pre-resolved store addresses for each import entry, in order.
 pub fn instantiate(
     module: &Module,
     store: &mut Store,
     module_idx: u32,
-    imports: &[u32],
+    imports: &[ImportValue],
 ) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
 
-    // 0. Function imports — add imported func addrs before locally-defined ones
-    let mut import_idx = 0usize;
-    for entry in &module.imports {
-        match &entry.kind {
-            ImportKind::Function(_) => {
-                if import_idx >= imports.len() {
-                    return Err(Trap::Other("not enough import values for function imports".into()));
-                }
-                instance.add_func_addr(imports[import_idx]);
-                import_idx += 1;
+    // 0. Resolve imports — add imported addrs before locally-defined ones
+    for (i, entry) in module.imports.iter().enumerate() {
+        let iv = imports.get(i).ok_or_else(|| {
+            Trap::Other("not enough import values".into())
+        })?;
+        match (&entry.kind, iv) {
+            (ImportKind::Function(_), ImportValue::Function(addr)) => {
+                instance.add_func_addr(*addr);
             }
-            _ => {} // Table/Memory/Global imports: skip for now
+            (ImportKind::Table(_), ImportValue::Table(addr)) => {
+                instance.add_table_addr(*addr);
+            }
+            (ImportKind::Memory(_), ImportValue::Memory(addr)) => {
+                instance.add_memory_addr(*addr);
+            }
+            (ImportKind::Global(_), ImportValue::Global(addr)) => {
+                instance.add_global_addr(*addr);
+            }
+            _ => {
+                return Err(Trap::Other(format!(
+                    "import kind mismatch at index {}", i
+                )));
+            }
         }
     }
 

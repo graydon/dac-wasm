@@ -13,6 +13,15 @@ use crate::table::Table;
 use crate::trap::Trap;
 use crate::values::Value;
 
+/// A resolved import value carrying a Store address for each import kind.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImportValue {
+    Function(u32),
+    Table(u32),
+    Memory(u32),
+    Global(u32),
+}
+
 /// Evaluate a constant init expression into a runtime Value.
 pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
     match expr {
@@ -27,49 +36,58 @@ pub fn eval_init_expr(expr: &InitExpr, globals: &[GlobalInstance]) -> Value {
 /// Instantiate a decoded Module, populating the Store with runtime instances
 /// and returning the resulting ModuleInstance.
 ///
-/// `imports` is a slice of Store function addresses, one per function import
-/// in `module.imports` (in order, skipping non-function imports).
+/// `imports` supplies one `ImportValue` per import entry in `module.imports`,
+/// in the same order, with matching kinds.
 pub fn instantiate(
     module: &Module,
     store: &mut Store,
     module_idx: u32,
-    imports: &[u32],
+    imports: &[ImportValue],
 ) -> Result<ModuleInstance, Trap> {
     let mut instance = ModuleInstance::new(module.types.clone());
 
-    // 0. Resolve function imports — these come before locally-defined funcs.
+    // 0. Resolve imports — imported addresses come before locally-defined ones.
     let mut import_cursor: usize = 0;
     for entry in &module.imports {
-        match &entry.kind {
-            ImportKind::Function(_type_idx) => {
-                if import_cursor >= imports.len() {
-                    return Err(Trap::Other("not enough import values for function imports".into()));
-                }
-                let func_addr = imports[import_cursor];
-                import_cursor += 1;
-                instance.add_func_addr(func_addr);
+        if import_cursor >= imports.len() {
+            return Err(Trap::Other("not enough import values".into()));
+        }
+        let iv = &imports[import_cursor];
+        import_cursor += 1;
+        match (&entry.kind, iv) {
+            (ImportKind::Function(_), ImportValue::Function(addr)) => {
+                instance.add_func_addr(*addr);
+            }
+            (ImportKind::Table(_), ImportValue::Table(addr)) => {
+                instance.add_table_addr(*addr);
+            }
+            (ImportKind::Memory(_), ImportValue::Memory(addr)) => {
+                instance.add_memory_addr(*addr);
+            }
+            (ImportKind::Global(_), ImportValue::Global(addr)) => {
+                instance.add_global_addr(*addr);
             }
             _ => {
-                // Table / Memory / Global imports not yet supported.
+                return Err(Trap::Other("import kind mismatch".into()));
             }
         }
     }
 
-    // 1. Memories
+    // 1. Memories (after imported memories)
     for mem_type in &module.memories {
         let mem = Memory::new(mem_type.limits.min, mem_type.limits.max);
         let addr = store.add_memory(mem);
         instance.add_memory_addr(addr);
     }
 
-    // 2. Tables
+    // 2. Tables (after imported tables)
     for tbl_type in &module.tables {
         let tbl = Table::new(tbl_type.limits.min, tbl_type.limits.max);
         let addr = store.add_table(tbl);
         instance.add_table_addr(addr);
     }
 
-    // 3. Globals — evaluate each init expr against already-added globals
+    // 3. Globals (after imported globals) — evaluate each init expr
     for entry in &module.globals {
         let value = eval_init_expr(&entry.init, &store.globals);
         let gi = GlobalInstance::new(value, entry.global_type.mutable_);

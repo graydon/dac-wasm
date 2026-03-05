@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit bbc0f86 on dev branch)
+## Current State (as of commit ab097ea on dev branch)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 390 differential tests pass across 27 iterations. Each crate (w1/w2/w3) has 37 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and function import resolution during instantiation are now implemented and tested.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 390 differential tests pass across 28 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, and function import resolution during instantiation are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`.
 
 ### Completed Iterations
 
@@ -41,10 +41,11 @@
 | 25 | Call/CallIndirect/BrTable: direct calls via `call_function()`, indirect calls with table lookup + type check + `Trap::IndirectCallTypeMismatch`, BrTable jump table; `FuncInstance::Local` gained `locals: Vec<(u32, ValueType)>` field; `instantiate()` takes `module_idx: u32` param | `exec.rs`, `func_instance.rs`, `instantiate.rs` | 383 |
 | 26 | Call stack depth guard (`frames.len() >= 64` → `Trap::CallStackExhausted`) + `run_start()` method on Vm that invokes start function after instantiation; 3 new runtime tests (call_stack_exhausted, start_function_sets_global, no_start_function) | `exec.rs` | 386 |
 | 27 | Function import resolution in `instantiate()`: accepts `imports: &[u32]` (pre-resolved store addrs for function imports), prepends imported func addrs before locally-defined funcs; 4 new tests (import_add_function, import_call_chain, import_missing_trap, import_mixed_multiple) | `instantiate.rs` | 390 |
+| 28 | Refactored `exec.rs` → `exec.rs` + `exec_control.rs`: extracted control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable), `exec_br()`, `precompute_targets()`, Label/LabelKind types into dedicated module. No new tests — pure structural refactor for maintainability. | `exec.rs`, `exec_control.rs` | 390 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 37 source files in `src/`:
+Each crate has 38 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -54,7 +55,7 @@ Each crate has 37 source files in `src/`:
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
-- **Execution engine**: `exec.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`, `exec_conv.rs`, `exec_mem.rs`
+- **Execution engine**: `exec.rs`, `exec_control.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`, `exec_conv.rs`, `exec_mem.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types
@@ -154,28 +155,30 @@ Each crate has 37 source files in `src/`:
 
 | File | Lines | Recommendation |
 |------|-------|----------------|
-| w1/src/exec.rs | 726 | Already split into exec_i32/i64/f32/f64/conv/mem helpers. Main dispatch + control flow + call logic remain. Consider extracting control flow (block/loop/if/br) into `exec_control.rs` if it grows further. |
-| w2/src/exec.rs | 769 | Same as w1. |
-| w3/src/exec.rs | 766 | Same as w1. |
-| w1/src/instruction.rs | 391 | Mostly the enum definition + parser. Acceptable for now. |
-| w2/src/instruction.rs | 511 | Larger than w1 variant — check for duplicated match arms or comments that could be trimmed. |
-| w3/src/instruction.rs | 522 | Same as w2. |
+| w2/src/exec.rs | 609 | Post-split size. Main dispatch + call logic. Manageable. |
+| w1/src/exec.rs | 556 | Post-split size. Same. |
+| w3/src/exec.rs | 553 | Post-split size. Same. |
+| w3/src/instruction.rs | 522 | Mostly the enum definition + parser. Acceptable. |
+| w2/src/instruction.rs | 511 | Same as w3. |
 | w1/src/opcode.rs | 401 | Large but purely declarative (opcode constants). Fine as-is. |
 | w2/src/opcode.rs | 404 | Same. |
 | w3/src/opcode.rs | 400 | Same. |
+| w1/src/instruction.rs | 391 | Smaller variant. Fine. |
+| w3/src/exec_control.rs | 307 | Extracted control flow dispatch. Good size. |
+| w2/src/exec_control.rs | 295 | Same. |
+| w1/src/exec_control.rs | 279 | Same. |
 | w2/src/exec_i32.rs | 244 | Borderline. Fine for now. |
 | w3/src/exec_i32.rs | 216 | Fine. |
-| w3/src/exec_mem.rs | 209 | Fine. |
-| w3/src/exec_i64.rs | 203 | Fine. |
 
-**Priority split recommendation**: If `exec.rs` in any crate grows further (e.g., when adding import resolution or host calls), extract the control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable) into a dedicated `exec_control.rs` module. Currently functional at ~726-769 lines but approaching the point where splitting would improve maintainability.
+**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Control flow dispatch is now in exec_control.rs (279–307 lines). All files are in a healthy range for further feature additions.
 
 ## Next Steps Priority
 
-1. **Split `exec.rs` control flow into `exec_control.rs`** (exec.rs is 726–769 lines; extracting Block/Loop/If/Else/End/Br/BrIf/BrTable + `exec_br()` + `precompute_targets()` reduces it to ~400 lines and improves maintainability before adding more features)
-2. **Memory/table/global import resolution** in `instantiate()` + tests
-3. **Multi-module linking end-to-end test** via Vm API (module A exports func, module B imports it)
-4. Edge-case hardening tests for control flow, memory ops, and conversions
-5. Host function call support
-6. Validation / type checking pass
+1. **Memory import resolution** in `instantiate()` + tests (accept pre-resolved memory store addrs for memory imports, similar pattern to function import resolution)
+2. **Table import resolution** in `instantiate()` + tests
+3. **Global import resolution** in `instantiate()` + tests
+4. **Multi-module linking end-to-end test** via Vm API (module A exports func/memory/table/global, module B imports them)
+5. Edge-case hardening tests for control flow, memory ops, and conversions
+6. Host function call support
+7. Validation / type checking pass
 

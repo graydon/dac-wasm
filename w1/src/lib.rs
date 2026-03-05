@@ -16,6 +16,7 @@ pub mod decode_type;
 pub mod error;
 pub mod func_instance;
 pub mod global;
+pub mod import_value;
 pub mod instantiate;
 pub mod instruction;
 pub mod memory;

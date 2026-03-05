@@ -66,7 +66,7 @@ fn test_basic_function_import() {
             code: vec![],
         );
 
-        let inst = $cr::instantiate::instantiate(&module, &mut store, 0, &[func_addr]).unwrap();
+        let inst = $cr::instantiate::instantiate(&module, &mut store, 0, &[$cr::instantiate::ImportValue::Function(func_addr)]).unwrap();
         // The imported function should be at func_addrs[0].
         assert_eq!(inst.func_addrs.len(), 1);
         assert_eq!(inst.func_addrs[0], func_addr);
@@ -105,7 +105,7 @@ fn test_imported_plus_local_functions() {
             code: vec![$cr::decode_code::FunctionBody { locals: vec![], code: vec![0x41, 0x2A, 0x0B] }], // i32.const 42; end
         );
 
-        let inst = $cr::instantiate::instantiate(&module, &mut store, 0, &[imported_addr]).unwrap();
+        let inst = $cr::instantiate::instantiate(&module, &mut store, 0, &[$cr::instantiate::ImportValue::Function(imported_addr)]).unwrap();
 
         // Expect 2 func_addrs: import at index 0, local at index 1.
         assert_eq!(inst.func_addrs.len(), 2);
@@ -169,7 +169,7 @@ fn test_call_imported_function() {
                 code: vec![0x10, 0x00, 0x0B],
             }],
         );
-        let inst_b = $cr::instantiate::instantiate(&module_b, &mut store, 1, &[exported_func_addr]).unwrap();
+        let inst_b = $cr::instantiate::instantiate(&module_b, &mut store, 1, &[$cr::instantiate::ImportValue::Function(exported_func_addr)]).unwrap();
 
         // Invoke module B's "call_it".
         let (_, call_idx) = inst_b.find_export("call_it").unwrap();
