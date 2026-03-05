@@ -84,3 +84,5 @@ mod test_exec_call;
 mod test_exec_runtime;
 #[cfg(test)]
 mod test_host_func;
+#[cfg(test)]
+mod test_multi_module;

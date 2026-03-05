@@ -244,9 +244,15 @@ impl Vm {
                         .ok_or_else(|| Trap::Other("function address out of bounds".into()))?
                         .clone();
                     let type_idx = func.type_index();
+                    // Use the target function's owning module for type resolution,
+                    // not the calling module, since type_idx is relative to that module.
+                    let target_mod_idx = match &func {
+                        FuncInstance::Local { module_idx, .. } => *module_idx,
+                        FuncInstance::Host { .. } => mod_idx,
+                    };
                     let func_type = self
                         .modules
-                        .get(mod_idx as usize)
+                        .get(target_mod_idx as usize)
                         .ok_or_else(|| Trap::Other("module index out of bounds".into()))?
                         .types
                         .get(type_idx as usize)
