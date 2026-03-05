@@ -23,3 +23,4 @@ pub mod instruction;
 pub mod module;
 pub mod trap;
 pub mod memory;
+pub mod table;

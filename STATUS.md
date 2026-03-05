@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 5cefe0b on dev branch)
+## Current State (as of commit d211f0a on dev branch)
 
-**All binary decoding and instruction parsing is complete.** 203 differential tests pass. The project can parse any valid MVP wasm binary into a fully structured `Module` containing decoded `Instruction` sequences. No runtime/execution code exists yet.
+**All binary decoding is complete. The first two runtime components — `Trap` enum and `Memory` struct — are implemented.** 223 differential tests pass. Each crate (w1/w2/w3) has 24 source files. No execution engine, store, table, or module instantiation exists yet.
 
 ### Completed Iterations
 
@@ -25,16 +25,18 @@
 | 9 | Code section (id=10) decoder; FunctionBody (locals + raw bytecode) | `decode_code.rs` | 176 |
 | 10 | Module struct + decode_module() integration (all sections aggregated) | `module.rs` | 187 |
 | 11 | Instruction enum (~170 variants) + parse_instructions() parser; MemArg | `instruction.rs` | 203 |
+| 12 | Trap enum (11 variants + Other) + Memory struct (page-based linear memory with typed LE read/write, grow, OOB traps) | `trap.rs`, `memory.rs` | 223 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 22 source files in `src/`:
+Each crate has 24 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
-- **Section decoders** (10): `decode_type.rs`, `decode_import.rs`, `decode_function.rs`, `decode_table.rs`, `decode_memory.rs`, `decode_global.rs`, `decode_export.rs`, `decode_start.rs`, `decode_element.rs`, `decode_code.rs`, `decode_data.rs`, `decode_init_expr.rs`
+- **Section decoders** (12): `decode_type.rs`, `decode_import.rs`, `decode_function.rs`, `decode_table.rs`, `decode_memory.rs`, `decode_global.rs`, `decode_export.rs`, `decode_start.rs`, `decode_element.rs`, `decode_code.rs`, `decode_data.rs`, `decode_init_expr.rs`
 - **Instruction parsing**: `instruction.rs`
 - **Module integration**: `module.rs`
+- **Runtime**: `trap.rs`, `memory.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
@@ -44,6 +46,8 @@ Each crate has 22 source files in `src/`:
 - `FunctionBody`: locals: Vec<(u32, ValueType)>, code: Vec<u8>
 - `Instruction`: ~170 variants covering all MVP opcodes with typed immediates
 - `InitExpr`: I32Const, I64Const, F32Const, F64Const, GetGlobal
+- `Trap`: Unreachable, IntegerOverflow, IntegerDivideByZero, InvalidConversionToInteger, UndefinedElement, UninitializedElement, IndirectCallTypeMismatch, MemoryAccessOutOfBounds, UndefinedMemory, CallStackExhausted, Other(String)
+- `Memory`: page-based linear memory (64 KiB pages), with `new()`, `page_count()`, `grow()`, `read_bytes()`, `write_bytes()`, typed LE readers/writers (u8/i8/u16/i16/u32/i32/u64/i64/f32/f64)
 
 ## Full MVP Scope Checklist
 
@@ -56,10 +60,11 @@ Each crate has 22 source files in `src/`:
 - [x] Module struct + decode_module()
 - [x] Instruction enum + parse_instructions()
 
-### Runtime / Execution Layer (NOT STARTED)
-- [ ] **Runtime store types**: Store, ModuleInstance, FuncInstance, Memory, Table, GlobalInstance
-- [ ] **Linear memory**: page-based (64KiB pages), grow_memory/current_memory, OOB traps
-- [ ] **Table**: anyfunc elements, bounds-checked indirect calls
+### Runtime / Execution Layer (IN PROGRESS)
+- [x] **Trap enum**: 11 named variants + Other(String), Display impl
+- [x] **Linear memory**: page-based (64 KiB pages), grow, OOB traps, typed LE read/write
+- [ ] **Table**: Vec<Option<u32>> of function indices, bounds-checked get/set, grow, OOB traps
+- [ ] **Runtime store types**: Store, ModuleInstance, FuncInstance, GlobalInstance
 - [ ] **Module instantiation**: resolve imports, init globals, copy data/element segments, call start function
 - [ ] **Value stack + call frames**: operand stack, locals, call/return
 - [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
@@ -70,7 +75,7 @@ Each crate has 22 source files in `src/`:
 - [ ] **Conversions + reinterpretations**: wrap, extend, trunc, convert, demote, promote, reinterpret (21 ops)
 - [ ] **Memory load/store**: little-endian, alignment, sign/zero extension, OOB trap
 - [ ] **Parametric ops**: drop, select
-- [ ] **Trap handling**: unreachable, div-by-zero, OOB, stack overflow, signature mismatch
+- [ ] **Variable ops**: get_local, set_local, tee_local, get_global, set_global
 
 ### Validation (NOT STARTED)
 - [ ] Type checking (single-pass)
@@ -83,97 +88,84 @@ Each crate has 22 source files in `src/`:
 
 ## Next Task
 
-**Iteration 12 — Runtime Store Types + Linear Memory**
+**Iteration 13 — Table (runtime table instance)**
 
-Define the core runtime data structures that the interpreter will operate on, and implement linear memory as the first concrete runtime component. This is the foundation for all execution.
+Implement the runtime `Table` struct — the MVP analogue of `Memory` but for function references. In the MVP, a table holds `Option<u32>` entries (function indices); `None` represents an uninitialized slot. This is self-contained and parallels the Memory iteration.
 
-### New files per crate (w1, w2, w3)
+### New file per crate (w1, w2, w3)
 
-- `runtime.rs` — runtime store types and module instance
+- `table.rs` — runtime table instance
 
-### Design: Runtime Types
+### Design
 
 ```rust
-/// A runtime Value on the operand stack (reuses existing Value enum from values.rs).
+use crate::trap::Trap;
 
-/// Trap error returned when execution fails.
-pub enum Trap {
-    Unreachable,
-    IntegerDivideByZero,
-    IntegerOverflow,
-    InvalidConversionToInteger,
-    MemoryOutOfBounds,
-    TableOutOfBounds,
-    IndirectCallTypeMismatch,
-    StackOverflow,
-    UndefinedElement,
-    UninitializedElement,
+/// WebAssembly table instance (MVP: anyfunc elements only).
+/// Each slot holds an optional function index. None = uninitialized.
+pub struct Table {
+    elements: Vec<Option<u32>>,
+    max: Option<u32>,
 }
 
-/// A WebAssembly linear memory instance.
-pub struct Memory {
-    pub data: Vec<u8>,
-    pub max_pages: Option<u32>,
-}
+impl Table {
+    /// Create a table with `initial` slots (all None) and optional max.
+    pub fn new(initial: u32, max: Option<u32>) -> Self;
 
-const PAGE_SIZE: u32 = 65536; // 64 KiB
+    /// Current number of elements.
+    pub fn size(&self) -> u32;
 
-impl Memory {
-    /// Create a new memory with `initial` pages and optional `max` page limit.
-    pub fn new(initial: u32, max: Option<u32>) -> Result<Memory, Trap>;
+    /// Get the function index at the given index. Traps on OOB or uninitialized.
+    pub fn get(&self, index: u32) -> Result<u32, Trap>;
 
-    /// Current size in pages.
-    pub fn page_count(&self) -> u32;
+    /// Set the function index at the given index. Traps on OOB.
+    pub fn set(&mut self, index: u32, func_index: Option<u32>) -> Result<(), Trap>;
 
-    /// Grow by `delta` pages. Returns previous page count, or -1 (as u32) on failure.
-    pub fn grow(&mut self, delta: u32) -> u32;
-
-    /// Read bytes from memory at effective address. Traps on OOB.
-    pub fn read(&self, offset: u32, len: usize) -> Result<&[u8], Trap>;
-
-    /// Write bytes to memory at effective address. Traps on OOB.
-    pub fn write(&mut self, offset: u32, data: &[u8]) -> Result<(), Trap>;
-
-    /// Convenience: read_u8, read_u16_le, read_u32_le, read_u64_le,
-    ///              read_i8, read_i16_le, read_i32_le, read_i64_le,
-    ///              read_f32_le, read_f64_le
-    /// Convenience: write_u8, write_u16_le, write_u32_le, write_u64_le,
-    ///              write_f32_le, write_f64_le
+    /// Grow by `delta` elements (initialized to None). Returns old size or -1 on failure.
+    pub fn grow(&mut self, delta: u32) -> i32;
 }
 ```
 
 ### Behavior
 
-- `Memory::new(initial, max)`: allocates `initial * 65536` zero bytes. If `max` is Some and `initial > max`, error. Enforce a reasonable upper bound (e.g., 65536 pages = 4 GiB).
-- `Memory::grow(delta)`: if `page_count + delta` exceeds `max_pages` (or implementation max), return `u32::MAX` (representing -1). Otherwise extend `data` with zeros, return old page count.
-- `Memory::read(offset, len)`: if `offset + len > data.len()`, return `Err(Trap::MemoryOutOfBounds)`. Otherwise return slice.
-- `Memory::write(offset, data)`: same bounds check, then copy bytes.
-- Typed read/write helpers use little-endian byte order (from_le_bytes / to_le_bytes).
+- `Table::new(initial, max)`: creates `initial` slots, all `None`. If `max` is Some and `initial > max`, clamp or return sensible default (match Memory pattern).
+- `Table::get(index)`: if `index >= elements.len()`, return `Err(Trap::TableOutOfBounds)` (use existing `UndefinedElement` or add `TableAccessOutOfBounds` — match existing Trap variants). If slot is `None`, return `Err(Trap::UninitializedElement)`.
+- `Table::set(index, value)`: if `index >= elements.len()`, return `Err(Trap::UndefinedElement)`. Otherwise set slot.
+- `Table::grow(delta)`: if `size + delta > max` (or impl cap), return -1. Otherwise extend with `None`, return old size.
 
-### Differential test plan (~12–15 new tests)
+### Trap variant mapping
 
-**Memory creation:**
-- Create with 1 page → 65536 bytes, all zeros
-- Create with 0 pages → 0 bytes
-- Create with max equal to initial → ok
-- Create with initial > max → error
+The existing `Trap` enum already has the needed variants:
+- `UndefinedElement` — table index OOB
+- `UninitializedElement` — slot is None
 
-**Memory grow:**
-- Grow from 1 to 2 pages → returns 1, size is 131072
-- Grow past max → returns u32::MAX, size unchanged
-- Grow by 0 → returns current page count, no change
+### Differential test plan (~10–12 new tests in `test_table.rs`)
 
-**Memory read/write:**
-- Write 4 bytes at offset 0, read back → same bytes
-- Write at end of page boundary → ok
-- Read 1 byte past end → Trap::MemoryOutOfBounds
-- Write 1 byte past end → Trap::MemoryOutOfBounds
+**Table creation:**
+- Create with 10 slots → size is 10, all get() return UninitializedElement
+- Create with 0 slots → size is 0
 
-**Typed access (little-endian):**
-- Write u32 42 at offset 0, read back → 42
-- Write f64 at offset 8, read back → same value
-- Read i8 → sign extension correct (write 0xFF, read as i8 → -1)
+**Table get/set:**
+- Set index 3 to Some(42), get index 3 → Ok(42)
+- Get index out of bounds → Err(UndefinedElement)
+- Set index out of bounds → Err(UndefinedElement)
+- Get uninitialized slot → Err(UninitializedElement)
+- Set to None, then get → Err(UninitializedElement)
+
+**Table grow:**
+- Grow from 5 to 10 → returns 5, new size is 10, new slots uninitialized
+- Grow past max → returns -1, size unchanged
+- Grow by 0 → returns current size
+
+**Interaction:**
+- Set values, grow, old values preserved, new slots uninitialized
 
 ### Complexity
 
-Small-to-medium increment. Memory is self-contained — no dependency on other runtime components. The struct is ~100–150 lines per crate, tests ~150–200 lines. Low risk.
+Small increment. Table is self-contained — no dependency on other runtime components. The struct is ~50–80 lines per crate, tests ~100–150 lines. Very low risk. Mirrors the Memory pattern closely.
+
+### Why Table next?
+
+1. It's the last standalone runtime data structure (Memory is done, Table is the other one).
+2. After Table, the next step is Store/ModuleInstance which *contains* Memory + Table + globals.
+3. Building blocks first, composition second — avoids forward references.

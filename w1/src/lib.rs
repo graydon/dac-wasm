@@ -20,6 +20,7 @@ pub mod module;
 pub mod module_header;
 pub mod opcode;
 pub mod sections;
+pub mod table;
 pub mod trap;
 pub mod types;
 pub mod values;
