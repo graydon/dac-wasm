@@ -75,8 +75,16 @@ pub fn parse_init_expr(tokens: &[Token]) -> Result<(InitExpr, usize), DecodeErro
         && matches!(tokens.first(), Some(Token::LParen))
         && matches!(tokens.get(1), Some(Token::Keyword(k))
             if k.ends_with(".const") || k == "global.get");
-    let start = if w { 2 } else if folded { 1 } else { 0 };
+    let mut start = if w { 2 } else if folded { 1 } else { 0 };
+    let mut inner_folded = false;
+    if w && matches!(tokens.get(start), Some(Token::LParen)) {
+        start += 1;
+        inner_folded = true;
+    }
     let (expr, mut p) = read_init_value(tokens, start)?;
+    if inner_folded {
+        p = expect_rparen(tokens, p)?;
+    }
     if w || folded {
         p = expect_rparen(tokens, p)?;
     }
