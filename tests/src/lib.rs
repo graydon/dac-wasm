@@ -40,3 +40,5 @@ mod test_decode_element;
 mod test_decode_code;
 #[cfg(test)]
 mod test_decode_data;
+#[cfg(test)]
+mod test_module;
