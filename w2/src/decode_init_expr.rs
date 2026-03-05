@@ -60,7 +60,7 @@ pub fn decode_init_expr(reader: &mut BinaryReader) -> Result<InitExpr, DecodeErr
     let end = reader.read_byte()?;
     if end != 0x0B {
         return Err(DecodeError::Other(
-            "expected 0x0B end byte in init expression".into(),
+            "expected end (0x0B) after init expression".into(),
         ));
     }
 

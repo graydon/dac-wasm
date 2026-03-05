@@ -30,3 +30,7 @@ mod test_decode_memory;
 mod test_decode_export;
 #[cfg(test)]
 mod test_decode_start;
+#[cfg(test)]
+mod test_decode_init_expr;
+#[cfg(test)]
+mod test_decode_global;
