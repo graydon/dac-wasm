@@ -1,0 +1,199 @@
+use crate::error::DecodeError;
+use crate::instruction::{Instruction, MemArg};
+use crate::types::{BlockType, ValueType};
+use crate::wat_lexer::Token;
+use crate::wat_parse_instr_num::keyword_to_instruction;
+
+fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
+
+pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+    if tokens.is_empty() { return Err(err("expected instruction, got end of tokens")); }
+    match &tokens[0] {
+        Token::Keyword(kw) => dispatch(kw, &tokens[1..]),
+        _ => Err(err("expected keyword for instruction")),
+    }
+}
+
+pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < tokens.len() {
+        if tokens[pos] == Token::RParen { break; }
+        let (instr, consumed) = parse_instruction(&tokens[pos..])?;
+        out.push(instr);
+        pos += consumed;
+    }
+    Ok((out, pos))
+}
+
+fn mem_instr(kw: &str) -> Option<(fn(MemArg) -> Instruction, u32)> {
+    use Instruction::*;
+    let pair: (fn(MemArg) -> Instruction, u32) = match kw {
+        "i32.load" => (I32Load, 4), "i64.load" => (I64Load, 8),
+        "f32.load" => (F32Load, 4), "f64.load" => (F64Load, 8),
+        "i32.load8_s"  => (I32Load8S, 1),  "i32.load8_u"  => (I32Load8U, 1),
+        "i32.load16_s" => (I32Load16S, 2), "i32.load16_u" => (I32Load16U, 2),
+        "i64.load8_s"  => (I64Load8S, 1),  "i64.load8_u"  => (I64Load8U, 1),
+        "i64.load16_s" => (I64Load16S, 2), "i64.load16_u" => (I64Load16U, 2),
+        "i64.load32_s" => (I64Load32S, 4), "i64.load32_u" => (I64Load32U, 4),
+        "i32.store"   => (I32Store, 4),  "i64.store"   => (I64Store, 8),
+        "f32.store"   => (F32Store, 4),  "f64.store"   => (F64Store, 8),
+        "i32.store8"  => (I32Store8, 1), "i32.store16" => (I32Store16, 2),
+        "i64.store8"  => (I64Store8, 1), "i64.store16" => (I64Store16, 2),
+        "i64.store32" => (I64Store32, 4),
+        _ => return None,
+    };
+    Some(pair)
+}
+
+fn parse_kv(s: &str) -> Option<(&str, u32)> {
+    let idx = s.find('=')?;
+    let val = s[idx + 1..].parse::<u32>().ok()?;
+    Some((&s[..idx], val))
+}
+
+fn read_memarg(rest: &[Token], natural: u32) -> (MemArg, usize) {
+    let (mut offset, mut align, mut eaten) = (0u32, natural, 0usize);
+    for tok in rest.iter() {
+        if let Token::Keyword(k) = tok {
+            if let Some((key, val)) = parse_kv(k) {
+                match key {
+                    "offset" => { offset = val; eaten += 1; continue; }
+                    "align"  => { align = val;  eaten += 1; continue; }
+                    _ => {}
+                }
+            }
+        }
+        break;
+    }
+    (MemArg { align, offset }, eaten)
+}
+
+fn parse_block_type(rest: &[Token]) -> (BlockType, usize) {
+    if let Some(Token::Keyword(k)) = rest.first() {
+        let bt = match k.as_str() {
+            "i32" => BlockType::Value(ValueType::I32),
+            "i64" => BlockType::Value(ValueType::I64),
+            "f32" => BlockType::Value(ValueType::F32),
+            "f64" => BlockType::Value(ValueType::F64),
+            _ => return (BlockType::Empty, 0),
+        };
+        return (bt, 1);
+    }
+    (BlockType::Empty, 0)
+}
+
+fn next_u32(rest: &[Token]) -> Result<u32, DecodeError> {
+    match rest.first() {
+        Some(Token::UnsignedInt(n)) => Ok(*n as u32),
+        Some(Token::SignedInt(n)) => Ok(*n as u32),
+        _ => Err(err("expected u32 index")),
+    }
+}
+
+/// Central dispatch: `kw` is the keyword text, `rest` is tokens after it.
+/// Returns (Instruction, total_tokens_consumed) where total includes the keyword.
+fn dispatch(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+    // A. simple keyword ops (numeric/cmp/conv)
+    if let Some(inst) = keyword_to_instruction(kw) { return Ok((inst, 1)); }
+
+    // E. memory load/store
+    if let Some((ctor, nat)) = mem_instr(kw) {
+        let (ma, extra) = read_memarg(rest, nat);
+        return Ok((ctor(ma), 1 + extra));
+    }
+
+    // B. keyword + u32 index
+    match kw {
+        "br" => return Ok((Instruction::Br(next_u32(rest)?), 2)),
+        "br_if" => return Ok((Instruction::BrIf(next_u32(rest)?), 2)),
+        "call" => return Ok((Instruction::Call(next_u32(rest)?), 2)),
+        "call_indirect" => return Ok((Instruction::CallIndirect(next_u32(rest)?), 2)),
+        "local.get"  | "get_local"  => return Ok((Instruction::GetLocal(next_u32(rest)?), 2)),
+        "local.set"  | "set_local"  => return Ok((Instruction::SetLocal(next_u32(rest)?), 2)),
+        "local.tee"  | "tee_local"  => return Ok((Instruction::TeeLocal(next_u32(rest)?), 2)),
+        "global.get" | "get_global" => return Ok((Instruction::GetGlobal(next_u32(rest)?), 2)),
+        "global.set" | "set_global" => return Ok((Instruction::SetGlobal(next_u32(rest)?), 2)),
+        _ => {}
+    }
+
+    // C. br_table
+    if kw == "br_table" {
+        let mut vals = Vec::new();
+        let mut eaten = 0usize;
+        for tok in rest.iter() {
+            match tok {
+                Token::UnsignedInt(n) => { vals.push(*n as u32); eaten += 1; }
+                _ => break,
+            }
+        }
+        if vals.is_empty() { return Err(err("br_table needs at least one label")); }
+        let default = vals.pop().unwrap();
+        return Ok((Instruction::BrTable { targets: vals, default }, 1 + eaten));
+    }
+
+    // D. constants
+    match kw {
+        "i32.const" => {
+            let v = match rest.first() {
+                Some(Token::UnsignedInt(n)) => *n as i32,
+                Some(Token::SignedInt(n))   => *n as i32,
+                _ => return Err(err("i32.const expects integer")),
+            };
+            return Ok((Instruction::I32Const(v), 2));
+        }
+        "i64.const" => {
+            let v = match rest.first() {
+                Some(Token::UnsignedInt(n)) => *n as i64,
+                Some(Token::SignedInt(n))   => *n as i64,
+                _ => return Err(err("i64.const expects integer")),
+            };
+            return Ok((Instruction::I64Const(v), 2));
+        }
+        "f32.const" => { let (f, c) = parse_f32(rest)?; return Ok((Instruction::F32Const(f), 1 + c)); }
+        "f64.const" => { let (f, c) = parse_f64(rest)?; return Ok((Instruction::F64Const(f), 1 + c)); }
+        _ => {}
+    }
+
+    // F. block/loop/if/else/end
+    match kw {
+        "block" => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::Block(bt), 1 + c)); }
+        "loop"  => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::Loop(bt), 1 + c)); }
+        "if"    => { let (bt, c) = parse_block_type(rest); return Ok((Instruction::If(bt), 1 + c)); }
+        "else"  => return Ok((Instruction::Else, 1)),
+        "end"   => return Ok((Instruction::End, 1)),
+        _ => {}
+    }
+
+    Err(DecodeError::Other(format!("unknown instruction: {}", kw)))
+}
+
+fn parse_f32(rest: &[Token]) -> Result<(f32, usize), DecodeError> {
+    match rest.first() {
+        Some(Token::Float(f))       => Ok((*f as f32, 1)),
+        Some(Token::UnsignedInt(n)) => Ok((*n as f32, 1)),
+        Some(Token::SignedInt(n))    => Ok((*n as f32, 1)),
+        Some(Token::Inf(neg))       => Ok((if *neg { f32::NEG_INFINITY } else { f32::INFINITY }, 1)),
+        Some(Token::Nan)            => Ok((f32::NAN, 1)),
+        Some(Token::NanPayload(p))  => {
+            let bits = 0x7f80_0000u32 | (*p as u32 & 0x007f_ffff);
+            Ok((f32::from_bits(bits), 1))
+        }
+        _ => Err(err("f32.const expects numeric value")),
+    }
+}
+
+fn parse_f64(rest: &[Token]) -> Result<(f64, usize), DecodeError> {
+    match rest.first() {
+        Some(Token::Float(f))       => Ok((*f, 1)),
+        Some(Token::UnsignedInt(n)) => Ok((*n as f64, 1)),
+        Some(Token::SignedInt(n))    => Ok((*n as f64, 1)),
+        Some(Token::Inf(neg))       => Ok((if *neg { f64::NEG_INFINITY } else { f64::INFINITY }, 1)),
+        Some(Token::Nan)            => Ok((f64::NAN, 1)),
+        Some(Token::NanPayload(p))  => {
+            let bits = 0x7ff0_0000_0000_0000u64 | (*p & 0x000f_ffff_ffff_ffff);
+            Ok((f64::from_bits(bits), 1))
+        }
+        _ => Err(err("f64.const expects numeric value")),
+    }
+}

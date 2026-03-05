@@ -43,3 +43,5 @@ pub mod exec_mem;
 pub mod wat_lex_helpers;
 pub mod wat_lexer;
 pub mod wat_parse_types;
+pub mod wat_parse_instr_num;
+pub mod wat_parse_instr;
