@@ -41,6 +41,16 @@ pub enum BlockType {
     Value(ValueType),
 }
 
+impl BlockType {
+    /// Number of result values: 0 for Empty, 1 for Value.
+    pub fn arity(&self) -> usize {
+        match self {
+            BlockType::Empty => 0,
+            BlockType::Value(_) => 1,
+        }
+    }
+}
+
 /// Element types for tables. In the MVP, only FuncRef (anyfunc, 0x70) exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElemType {

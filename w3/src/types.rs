@@ -49,6 +49,14 @@ impl BlockType {
             ValueType::from_byte(b).map(BlockType::Value)
         }
     }
+
+    /// Number of result values: 0 for Empty, 1 for Value(_).
+    pub fn arity(&self) -> usize {
+        match self {
+            BlockType::Empty => 0,
+            BlockType::Value(_) => 1,
+        }
+    }
 }
 
 /// Function signature: parameter types and result types.
