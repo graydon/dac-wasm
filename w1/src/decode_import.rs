@@ -85,7 +85,7 @@ pub fn decode_import_section(data: &[u8]) -> Result<Vec<ImportEntry>, DecodeErro
         let kind_byte = reader.read_byte()?;
         let ext_kind =
             ExternalKind::from_byte(kind_byte).ok_or(DecodeError::Other(format!(
-                "invalid external_kind: 0x{:02x}",
+                "invalid external kind: {}",
                 kind_byte
             )))?;
 

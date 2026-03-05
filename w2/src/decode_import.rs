@@ -79,7 +79,7 @@ pub fn decode_import_section(data: &[u8]) -> Result<Vec<ImportEntry>, DecodeErro
     for _ in 0..count {
         let module = read_string(&mut reader)?;
         let field = read_string(&mut reader)?;
-        let kind_byte = reader.read_varuint7()?;
+        let kind_byte = reader.read_byte()?;
         let ext_kind = ExternalKind::from_byte(kind_byte)
             .ok_or_else(|| DecodeError::Other(format!("invalid external kind: {}", kind_byte)))?;
 

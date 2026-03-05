@@ -18,3 +18,7 @@ mod test_module_header;
 mod test_sections;
 #[cfg(test)]
 mod test_decode_type;
+#[cfg(test)]
+mod test_decode_function;
+#[cfg(test)]
+mod test_decode_import;
