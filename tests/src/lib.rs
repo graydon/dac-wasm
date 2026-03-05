@@ -14,3 +14,5 @@ mod test_external_kind;
 mod test_leb128;
 #[cfg(test)]
 mod test_module_header;
+#[cfg(test)]
+mod test_sections;
