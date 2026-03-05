@@ -1,0 +1,9 @@
+[package]
+name = "tests"
+version = "0.1.0"
+edition = "2021"
+
+[dev-dependencies]
+w1 = { path = "../w1" }
+w2 = { path = "../w2" }
+w3 = { path = "../w3" }
