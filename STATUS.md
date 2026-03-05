@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 0ae296f on dev branch)
+## Current State (as of commit 4a28b39 on dev branch)
 
-**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working. The execution engine handles basic instructions plus all i32, i64, and f32 arithmetic/comparison ops and global variable access.** 331 differential tests pass. Each crate (w1/w2/w3) has 34 source files including `exec.rs`, `exec_i32.rs`, `exec_i64.rs`, and `exec_f32.rs`. The `Vm` struct dispatches instructions in `execute_frame()`. The `exec_i32` module handles all 29 i32 ops, `exec_i64` handles all 29 i64 ops, and `exec_f32` handles all 20 f32 ops (unary, rounding, binary arithmetic, min/max, comparison) with IEEE 754-2008 semantics, NaN propagation, and ties-to-even rounding. `GetGlobal`/`SetGlobal` are wired up in `exec.rs` using module address indirection into the Store. **No f64 arithmetic/comparison, conversions, control flow, memory load/store, or call instructions are implemented yet.**
+**All binary decoding is complete. All runtime data structures are implemented. Module instantiation is working. The execution engine handles basic instructions plus all i32, i64, f32, and f64 arithmetic/comparison ops and global variable access.** 340 differential tests pass. Each crate (w1/w2/w3) has 35 source files including `exec.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, and `exec_f64.rs`. The `Vm` struct dispatches instructions in `execute_frame()`. The `exec_i32` module handles all 29 i32 ops, `exec_i64` handles all 29 i64 ops, `exec_f32` handles all 20 f32 ops, and `exec_f64` handles all 20 f64 ops — all with IEEE 754-2008 semantics, NaN propagation, and ties-to-even rounding. `GetGlobal`/`SetGlobal` are wired up in `exec.rs` using module address indirection into the Store. **No type conversions/reinterpretations, control flow, memory load/store, or call instructions are implemented yet.**
 
 ### Completed Iterations
 
@@ -34,10 +34,11 @@
 | 18 | i32 arithmetic/comparison ops (29 ops) in separate `exec_i32.rs` module + GetGlobal/SetGlobal in `exec.rs`; wrapping arithmetic, div/rem traps, 5-bit shift masking, all comparisons | `exec_i32.rs`, `exec.rs` | 310 |
 | 19 | i64 arithmetic/comparison ops (29 ops) in separate `exec_i64.rs` module mirroring exec_i32 pattern; 6-bit shift masking, i64 div/rem traps, all comparisons return i32 | `exec_i64.rs`, `exec.rs` | 322 |
 | 20 | f32 arithmetic/comparison ops (20 ops) in separate `exec_f32.rs` module; IEEE 754 semantics, NaN propagation for min/max, ties-to-even nearest, comparisons return i32 | `exec_f32.rs`, `exec.rs` | 331 |
+| 21 | f64 arithmetic/comparison ops (20 ops) in separate `exec_f64.rs` module; mirrors f32 pattern for 64-bit floats | `exec_f64.rs`, `exec.rs` | 340 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 34 source files in `src/`:
+Each crate has 35 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -47,7 +48,7 @@ Each crate has 34 source files in `src/`:
 - **Runtime data structures**: `trap.rs`, `memory.rs`, `table.rs`, `global.rs`
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
-- **Execution engine**: `exec.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`
+- **Execution engine**: `exec.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`
 - **Entry point**: `lib.rs`
 
 ### Key Types Already Defined
@@ -98,8 +99,8 @@ Each crate has 34 source files in `src/`:
 - [x] **i32 arithmetic + comparison** (29 ops): I32Add, I32Sub, I32Mul, I32DivS, I32DivU, I32RemS, I32RemU, I32And, I32Or, I32Xor, I32Shl, I32ShrU, I32ShrS, I32Rotl, I32Rotr, I32Clz, I32Ctz, I32Popcnt, I32Eqz, I32Eq, I32Ne, I32LtS, I32LtU, I32GtS, I32GtU, I32LeS, I32LeU, I32GeS, I32GeU
 - [x] **i64 arithmetic + comparison** (29 ops): I64Add, I64Sub, I64Mul, I64DivS, I64DivU, I64RemS, I64RemU, I64And, I64Or, I64Xor, I64Shl, I64ShrS, I64ShrU, I64Rotl, I64Rotr, I64Clz, I64Ctz, I64Popcnt, I64Eqz, I64Eq, I64Ne, I64LtS, I64LtU, I64GtS, I64GtU, I64LeS, I64LeU, I64GeS, I64GeU
 - [x] **f32 arithmetic + comparison** (20 ops): F32Add, F32Sub, F32Mul, F32Div, F32Abs, F32Neg, F32Copysign, F32Ceil, F32Floor, F32Trunc, F32Nearest, F32Sqrt, F32Min, F32Max, F32Eq, F32Ne, F32Lt, F32Gt, F32Le, F32Ge
-- [ ] **f64 arithmetic + comparison** (20 ops): F64Add, F64Sub, F64Mul, F64Div, F64Abs, F64Neg, F64Copysign, F64Ceil, F64Floor, F64Trunc, F64Nearest, F64Sqrt, F64Min, F64Max, F64Eq, F64Ne, F64Lt, F64Gt, F64Le, F64Ge
-- [ ] **Conversions + reinterpretations** (24 ops): wrap, extend, trunc, convert, demote, promote, reinterpret
+- [x] **f64 arithmetic + comparison** (20 ops): F64Add, F64Sub, F64Mul, F64Div, F64Abs, F64Neg, F64Copysign, F64Ceil, F64Floor, F64Trunc, F64Nearest, F64Sqrt, F64Min, F64Max, F64Eq, F64Ne, F64Lt, F64Gt, F64Le, F64Ge
+- [ ] **Conversions + reinterpretations** (25 ops): wrap, extend, trunc, convert, demote, promote, reinterpret
 - [ ] **Control flow**: block/loop/if-else/br/br_if/br_table/return with label stack
 - [ ] **Memory load/store**: little-endian, alignment, sign/zero extension, OOB trap
 - [ ] **Call ops**: call, call_indirect (signature check, trap on mismatch)
@@ -107,34 +108,34 @@ Each crate has 34 source files in `src/`:
 ### Validation (NOT STARTED)
 - [ ] Type checking (single-pass)
 
-## Next Task: Iteration 21
+## Next Task: Iteration 22
 
-**Goal**: Implement f64 arithmetic and comparison operations in a new `exec_f64.rs` module across all three crates (w1/w2/w3), mirroring the `exec_f32.rs` pattern exactly but for 64-bit floats.
+**Goal**: Implement all 25 type conversion/reinterpretation ops in a new `exec_conv.rs` module across all three crates (w1/w2/w3), following the same exec module delegation pattern.
 
-**Scope** (small, well-defined increment):
-1. Create `exec_f64.rs` in each crate (w1/w2/w3) with a `pop_f64()` helper and `pub fn exec_f64(stack: &mut Vec<Value>, instr: &Instruction) -> Result<(), Trap>` that handles all 20 f64 ops:
-   - **Unary** (3+1): F64Abs, F64Neg, F64Sqrt + F64Copysign (binary)
-   - **Rounding** (4): F64Ceil, F64Floor, F64Trunc, F64Nearest
-   - **Binary arithmetic** (4): F64Add, F64Sub, F64Mul, F64Div
-   - **Min/Max** (2): F64Min, F64Max (NaN-propagating, -0.0 < 0.0)
-   - **Comparison** (6): F64Eq, F64Ne, F64Lt, F64Gt, F64Le, F64Ge (all return i32; unordered comparisons with NaN)
-2. Add `pub mod exec_f64;` to each crate's `lib.rs`.
-3. Wire f64 instruction dispatch in `exec.rs` `execute_frame()` (match arm delegating to `exec_f64::exec_f64()`), mirroring the f32 pattern.
-4. Write differential tests in `tests/src/test_exec_f64.rs` (add to `tests/src/lib.rs`).
+**Scope** (small, well-defined increment — pure stack-to-stack ops, no new data structures needed):
+1. Create `exec_conv.rs` in each crate (w1/w2/w3) with `pub fn exec_conv(stack: &mut Vec<Value>, instr: &Instruction) -> Result<(), Trap>` handling all 25 ops:
+   - **Wrap** (1): I32WrapI64 — `(val as i32)`, always succeeds
+   - **Extend** (2): I64ExtendSI32 — `(val as i64)` sign-extending; I64ExtendUI32 — `((val as u32) as i64)` zero-extending
+   - **Trunc float→int** (8): I32TruncSF32, I32TruncUF32, I32TruncSF64, I32TruncUF64, I64TruncSF32, I64TruncUF32, I64TruncSF64, I64TruncUF64 — trap on NaN (`InvalidConversionToInteger`) or out-of-range (`IntegerOverflow`)
+   - **Convert int→float** (8): F32ConvertSI32, F32ConvertUI32, F32ConvertSI64, F32ConvertUI64, F64ConvertSI32, F64ConvertUI32, F64ConvertSI64, F64ConvertUI64 — always succeed, round-to-nearest ties-to-even
+   - **Demote/Promote** (2): F32DemoteF64 — `(val as f32)`, rounds ties-to-even, may overflow to inf; F64PromoteF32 — `(val as f64)`, always succeeds
+   - **Reinterpret** (4): I32ReinterpretF32 — `f32::to_bits()`→i32; I64ReinterpretF64 — `f64::to_bits()`→i64; F32ReinterpretI32 — `f32::from_bits()`; F64ReinterpretI64 — `f64::from_bits()`
+2. Add `pub mod exec_conv;` to each crate's `lib.rs`.
+3. Wire conversion instruction dispatch in `exec.rs` `execute_frame()` (match arm delegating to `exec_conv::exec_conv()`).
+4. Write differential tests in `tests/src/test_exec_conv.rs` (add to `tests/src/lib.rs`).
 
-**Key spec semantics to respect** (from spec/Semantics.md):
-- IEEE 754-2008 arithmetic with round-to-nearest ties-to-even
-- `f64.min`/`f64.max`: if either operand is NaN, return NaN; treat -0.0 < 0.0
-- `f64.nearest`: round to nearest integer, ties to even (Rust `f64::round_ties_even()` or manual)
-- All 6 comparison operators return **i32** (1 = true, 0 = false); NaN operands are "unordered" (eq→false, ne→true, lt/gt/le/ge→false)
-- `f64.copysign`: binary op taking magnitude from first operand, sign from second
-- `f64.abs`, `f64.neg`: bitwise operations (no NaN canonicalization needed)
+**Key spec semantics** (from spec/Semantics.md lines 609–665):
+- Truncation traps: `Trap::InvalidConversionToInteger` when operand is NaN; `Trap::IntegerOverflow` when truncated value is out of target integer range
+- Integer wrap/extend always succeeds
+- Float convert always succeeds (ties-to-even rounding)
+- Demote uses round-to-nearest ties-to-even, may overflow to ±infinity
+- Promote always succeeds; NaN payload handling: quiet NaN bit preserved, other payload bits nondeterministic
+- Reinterpret always succeeds (bitwise copy via `to_bits()`/`from_bits()`)
 
-**Files to create**: `w1/src/exec_f64.rs`, `w2/src/exec_f64.rs`, `w3/src/exec_f64.rs`, `tests/src/test_exec_f64.rs`
+**Files to create**: `w1/src/exec_conv.rs`, `w2/src/exec_conv.rs`, `w3/src/exec_conv.rs`, `tests/src/test_exec_conv.rs`
 **Files to modify**: `w1/src/lib.rs`, `w2/src/lib.rs`, `w3/src/lib.rs`, `w1/src/exec.rs`, `w2/src/exec.rs`, `w3/src/exec.rs`, `tests/src/lib.rs`
 
-### Remaining After Iteration 21
-- [ ] Conversions + reinterpretations (24 ops)
+### Remaining After Iteration 22
 - [ ] Control flow (block/loop/if-else/br/br_if/br_table with label stack)
 - [ ] Memory load/store
 - [ ] Call ops (call, call_indirect)

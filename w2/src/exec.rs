@@ -4,6 +4,7 @@ use crate::exec_i32;
 use crate::exec_i64;
 use crate::exec_f32;
 use crate::exec_f64;
+use crate::exec_conv;
 use crate::func_instance::FuncInstance;
 use crate::instruction::Instruction;
 use crate::module_instance::ModuleInstance;
@@ -351,6 +352,33 @@ impl Vm {
                 | Instruction::F64Min
                 | Instruction::F64Max
                 | Instruction::F64Copysign => exec_f64::exec_f64(&mut self.stack, &instr)?,
+
+                // ---- conversions / reinterpretations ----
+                Instruction::I32WrapI64
+                | Instruction::I32TruncSF32
+                | Instruction::I32TruncUF32
+                | Instruction::I32TruncSF64
+                | Instruction::I32TruncUF64
+                | Instruction::I64ExtendSI32
+                | Instruction::I64ExtendUI32
+                | Instruction::I64TruncSF32
+                | Instruction::I64TruncUF32
+                | Instruction::I64TruncSF64
+                | Instruction::I64TruncUF64
+                | Instruction::F32ConvertSI32
+                | Instruction::F32ConvertUI32
+                | Instruction::F32ConvertSI64
+                | Instruction::F32ConvertUI64
+                | Instruction::F32DemoteF64
+                | Instruction::F64ConvertSI32
+                | Instruction::F64ConvertUI32
+                | Instruction::F64ConvertSI64
+                | Instruction::F64ConvertUI64
+                | Instruction::F64PromoteF32
+                | Instruction::I32ReinterpretF32
+                | Instruction::I64ReinterpretF64
+                | Instruction::F32ReinterpretI32
+                | Instruction::F64ReinterpretI64 => exec_conv::exec_conv(&mut self.stack, &instr)?,
 
                 _ => {
                     return Err(Trap::Other("unimplemented instruction".into()));
