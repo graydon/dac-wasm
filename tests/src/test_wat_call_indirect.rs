@@ -27,7 +27,7 @@ fn test_call_indirect_basic() {
   (func (param i32) (result i32)
     local.get 0 i32.const 3 i32.mul)
   (func (param i32 i32) (result i32)
-    local.get 0 local.get 1 call_indirect 0)
+    local.get 0 local.get 1 call_indirect (type 0))
   (export \"dispatch\" (func 2)))";
     // Call func 0 (double): 5 -> 10
     let r1 = run_wat!(w1, wat, "dispatch", vec![w1::values::Value::I32(5), w1::values::Value::I32(0)]);
@@ -51,7 +51,7 @@ fn test_call_indirect_oob() {
   (elem 0 (offset i32.const 0) 0)
   (func (result i32) i32.const 42)
   (func (param i32) (result i32)
-    local.get 0 call_indirect 0)
+    local.get 0 call_indirect (type 0))
   (export \"f\" (func 1)))";
     // Index 5 is out of bounds
     let r1 = run_wat!(w1, wat, "f", vec![w1::values::Value::I32(5)]);
@@ -75,7 +75,7 @@ fn test_call_indirect_dispatch_table() {
   (func (param i32 i32) (result i32) local.get 0 local.get 1 i32.mul)
   (func (param i32 i32) (result i32) local.get 0 local.get 1 i32.div_s)
   (func (param i32 i32 i32) (result i32)
-    local.get 0 local.get 1 local.get 2 call_indirect 0)
+    local.get 0 local.get 1 local.get 2 call_indirect (type 0))
   (export \"op\" (func 4)))";
     // add(10,3)=13, sub(10,3)=7, mul(10,3)=30, div(10,3)=3
     for (label, op, expected) in [("add",0,13), ("sub",1,7), ("mul",2,30), ("div",3,3)] {
@@ -101,8 +101,8 @@ fn test_call_indirect_recursive() {
     if (result i32)
       local.get 0
     else
-      local.get 0 i32.const 1 i32.sub i32.const 0 call_indirect 0
-      local.get 0 i32.const 2 i32.sub i32.const 0 call_indirect 0
+      local.get 0 i32.const 1 i32.sub i32.const 0 call_indirect (type 0)
+      local.get 0 i32.const 2 i32.sub i32.const 0 call_indirect (type 0)
       i32.add
     end)
   (export \"fib\" (func 0)))";
@@ -125,8 +125,8 @@ fn test_call_indirect_void() {
   (elem 0 (offset i32.const 0) 0)
   (func global.get 0 i32.const 1 i32.add global.set 0)
   (func (result i32)
-    i32.const 0 call_indirect 0
-    i32.const 0 call_indirect 0
+    i32.const 0 call_indirect (type 0)
+    i32.const 0 call_indirect (type 0)
     global.get 0)
   (export \"f\" (func 1)))";
     let r1 = run_wat!(w1, wat, "f", vec![]);

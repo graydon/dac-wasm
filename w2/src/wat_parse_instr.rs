@@ -115,7 +115,14 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
         "br" => return Ok((Instruction::Br(read_u32(&tokens[1..])?), 2)),
         "br_if" => return Ok((Instruction::BrIf(read_u32(&tokens[1..])?), 2)),
         "call" => return Ok((Instruction::Call(read_u32(&tokens[1..])?), 2)),
-        "call_indirect" => return Ok((Instruction::CallIndirect(read_u32(&tokens[1..])?), 2)),
+        "call_indirect" => {
+            if matches!((tokens.get(1), tokens.get(2)),
+                (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
+            {
+                return Ok((Instruction::CallIndirect(read_u32(&tokens[3..])?), 5));
+            }
+            return Ok((Instruction::CallIndirect(read_u32(&tokens[1..])?), 2));
+        }
         "local.get" | "get_local" => return Ok((Instruction::GetLocal(read_u32(&tokens[1..])?), 2)),
         "local.set" | "set_local" => return Ok((Instruction::SetLocal(read_u32(&tokens[1..])?), 2)),
         "local.tee" | "tee_local" => return Ok((Instruction::TeeLocal(read_u32(&tokens[1..])?), 2)),

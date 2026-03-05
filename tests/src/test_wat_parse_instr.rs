@@ -224,3 +224,16 @@ fn test_instruction_sequence() {
     let (instrs, _) = r1.unwrap();
     assert_eq!(instrs.len(), 3, "expected 3 instructions");
 }
+
+#[test]
+fn test_call_indirect_type_syntax() {
+    // Both bare index and (type N) syntax should produce the same result
+    cmp_instr!("call_indirect_bare", "call_indirect 0");
+    cmp_instr!("call_indirect_type", "call_indirect (type 0)");
+    // Verify they produce the same instruction
+    let t1 = w1::wat_lexer::tokenize("call_indirect 0").unwrap();
+    let t2 = w1::wat_lexer::tokenize("call_indirect (type 0)").unwrap();
+    let (r1, _) = w1::wat_parse_instr::parse_instruction(&t1).unwrap();
+    let (r2, _) = w1::wat_parse_instr::parse_instruction(&t2).unwrap();
+    assert_eq!(format!("{:?}", r1), format!("{:?}", r2));
+}

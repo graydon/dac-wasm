@@ -179,6 +179,20 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
         return Ok((mem_op(kw, ma), 1 + extra));
     }
 
+    // call_indirect with (type N) syntax
+    if kw == "call_indirect" {
+        if matches!((tokens.get(1), tokens.get(2)),
+            (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
+        {
+            let idx = match tokens.get(3) {
+                Some(Token::UnsignedInt(n)) => *n as u32,
+                _ => return Err(err("expected type index in call_indirect")),
+            };
+            // consume: call_indirect ( type N ) = 5 tokens
+            return Ok((Instruction::CallIndirect(idx), 5));
+        }
+    }
+
     // Keyword + u32 index
     match kw {
         "br" | "br_if" | "call" | "call_indirect"

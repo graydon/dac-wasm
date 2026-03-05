@@ -120,7 +120,18 @@ fn dispatch(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeErro
         "br" => return Ok((Instruction::Br(next_u32(rest)?), 2)),
         "br_if" => return Ok((Instruction::BrIf(next_u32(rest)?), 2)),
         "call" => return Ok((Instruction::Call(next_u32(rest)?), 2)),
-        "call_indirect" => return Ok((Instruction::CallIndirect(next_u32(rest)?), 2)),
+        "call_indirect" => {
+            if matches!((rest.first(), rest.get(1)),
+                (Some(Token::LParen), Some(Token::Keyword(k))) if k == "type")
+            {
+                let idx = match rest.get(2) {
+                    Some(Token::UnsignedInt(n)) => *n as u32,
+                    _ => return Err(err("expected type index")),
+                };
+                return Ok((Instruction::CallIndirect(idx), 5));
+            }
+            return Ok((Instruction::CallIndirect(next_u32(rest)?), 2));
+        }
         "local.get"  | "get_local"  => return Ok((Instruction::GetLocal(next_u32(rest)?), 2)),
         "local.set"  | "set_local"  => return Ok((Instruction::SetLocal(next_u32(rest)?), 2)),
         "local.tee"  | "tee_local"  => return Ok((Instruction::TeeLocal(next_u32(rest)?), 2)),
