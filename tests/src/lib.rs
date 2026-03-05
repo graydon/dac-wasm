@@ -121,4 +121,6 @@ mod test_wat_data;
 #[cfg(test)]
 mod test_wat_stress;
 #[cfg(test)]
+mod test_wat_comments_hex;
+#[cfg(test)]
 mod test_trunc_boundary;
