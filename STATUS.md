@@ -57,11 +57,11 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Type section (section 1) — function signature declarations
 - [x] Import section (section 2) — function/table/memory/global imports
 - [x] Function section (section 3) — signature indices for internal functions
-- [ ] Table section (section 4) — indirect call tables (max 1 in MVP)
-- [ ] Memory section (section 5) — linear memory attributes (max 1 in MVP)
+- [x] Table section (section 4) — indirect call tables (max 1 in MVP)
+- [x] Memory section (section 5) — linear memory attributes (max 1 in MVP)
 - [ ] Global section (section 6) — global variable declarations
-- [ ] Export section (section 7) — exported definitions
-- [ ] Start section (section 8) — start function index
+- [x] Export section (section 7) — exported definitions
+- [x] Start section (section 8) — start function index
 - [ ] Element section (section 9) — table initialization segments
 - [ ] Code section (section 10) — function bodies (locals + bytecode)
 - [ ] Data section (section 11) — linear memory initialization segments
@@ -73,11 +73,11 @@ Each crate has: `binary.rs`, `error.rs`, `module_header.rs` added.
 - [x] Type section decoding
 - [x] Import section decoding
 - [x] Function section decoding
-- [ ] Table section decoding
-- [ ] Memory section decoding
+- [x] Table section decoding
+- [x] Memory section decoding
 - [ ] Global section decoding
-- [ ] Export section decoding
-- [ ] Start section decoding
+- [x] Export section decoding
+- [x] Start section decoding
 - [ ] Element section decoding
 - [ ] Code section decoding (function bodies, local entries, bytecode)
 - [ ] Data section decoding
@@ -152,93 +152,75 @@ All three crates implement `decode_function.rs` and `decode_import.rs` with:
 
 **Differential tests** (104 tests total, all passing): `test_decode_function.rs`, `test_decode_import.rs` added.
 
+### Iteration 6 — Table (id=4), Memory (id=5), Export (id=7), Start (id=8) Section Decoders (COMPLETE)
+All three crates implement `decode_table.rs`, `decode_memory.rs`, `decode_export.rs`, `decode_start.rs` with:
+
+- **decode_table_section** — reads count + table types using existing `decode_table_type` helper
+- **decode_memory_section** — reads count + memory types using existing `decode_memory_type` helper
+- **decode_export_section** — reads count + export entries (field_name, ExternalKind, index)
+- **decode_start_section** — reads single varuint32 start function index
+- **ExportEntry** struct added to types
+
+**Differential tests** (126 tests total, all passing): `test_decode_table.rs`, `test_decode_memory.rs`, `test_decode_export.rs`, `test_decode_start.rs` added.
+
 ## Next Task
 
-**Iteration 6 — Table (id=4), Memory (id=5), Export (id=7), Start (id=8) Section Decoders**
+**Iteration 7 — Init Expression Decoder + Global Section (id=6) Decoder**
 
-These four sections are the simplest remaining decoders. All helpers already exist in `decode_import.rs` (`decode_limits`, `decode_table_type`, `decode_memory_type`). Each decoder is a thin wrapper.
+The remaining section decoders (Global, Element, Data) all require init expression (constant expression) decoding. This iteration adds the init_expr decoder and the Global section decoder. Element (id=9) and Data (id=11) will follow in iteration 8.
 
-### Table Section (id=4)
+### Init Expression Decoder
 
-Add `decode_table_section(payload: &[u8]) → Result<Vec<TableType>, DecodeError>`:
+Per spec (BinaryEncoding.md / Semantics.md), init expressions are limited to:
+- `i32.const` (0x41) + varint32
+- `i64.const` (0x42) + varint64
+- `f32.const` (0x43) + 4 bytes (IEEE 754)
+- `f64.const` (0x44) + 8 bytes (IEEE 754)
+- `get_global` (0x23) + varuint32 (global index, must be immutable import)
+- `end` (0x0B) — terminates the expression
 
-1. Read `count` (varuint32) — must be ≤ 1 in MVP
-2. For each entry, call existing `decode_table_type(reader)`
-3. Validate payload fully consumed
+Add `InitExpr` enum or struct to types representing the result (a single constant or global reference). Add `decode_init_expr(reader) → Result<InitExpr, DecodeError>` that reads exactly one instruction + `end`.
 
-### Memory Section (id=5)
+### Global Section (id=6)
 
-Add `decode_memory_section(payload: &[u8]) → Result<Vec<MemoryType>, DecodeError>`:
-
-1. Read `count` (varuint32) — must be ≤ 1 in MVP
-2. For each entry, call existing `decode_memory_type(reader)`
-3. Validate payload fully consumed
-
-### Export Section (id=7)
-
-Add `ExportEntry` struct to types:
+Add `GlobalEntry` struct to types:
 ```
-ExportEntry {
-    field_name: String,
-    kind: ExternalKind,
-    index: u32,
+GlobalEntry {
+    global_type: GlobalType,
+    init: InitExpr,
 }
 ```
 
-Add `decode_export_section(payload: &[u8]) → Result<Vec<ExportEntry>, DecodeError>`:
+Add `decode_global_section(payload: &[u8]) → Result<Vec<GlobalEntry>, DecodeError>`:
 
 1. Read `count` (varuint32)
-2. Per entry: read field_len + field_str (UTF-8), kind byte (`ExternalKind::from_byte`), index (varuint32)
+2. Per entry: decode `global_type` (value_type + mutability), decode `init_expr`
 3. Validate payload fully consumed
-
-### Start Section (id=8)
-
-Add `decode_start_section(payload: &[u8]) → Result<u32, DecodeError>`:
-
-1. Read `index` (varuint32) — the start function index
-2. Validate payload fully consumed (no trailing bytes)
-
-This is the simplest section: just a single varuint32.
-
-### Why these four together
-
-- **Table + Memory** are trivially vec-of-existing-type using helpers that already exist.
-- **Export** is a simple name + kind + index struct, using existing `ExternalKind::from_byte`.
-- **Start** is a single varuint32.
-- All four avoid `init_expr` complexity (needed by Global, Element, Data).
-- Combined, they add 4 small decoder functions — similar scope to iteration 5.
 
 ### Where to put new code
 
-- New files per crate: `decode_table.rs`, `decode_memory.rs`, `decode_export.rs`, `decode_start.rs`  
-  (alternatively, group Table+Memory into one file since they're one-liners)
+- New/updated files per crate: `decode_global.rs` (new), possibly `types.rs` (add `InitExpr`, `GlobalEntry`)
+- The `decode_init_expr` helper can live in `decode_global.rs` or a shared file — it will be reused by Element and Data decoders later
 - Re-export from `lib.rs` in each crate
-- New test files: `tests/src/test_decode_table.rs`, `tests/src/test_decode_memory.rs`, `tests/src/test_decode_export.rs`, `tests/src/test_decode_start.rs`
+- New test files: `tests/src/test_decode_global.rs` (covers both init_expr and global section)
 
-### Differential test plan (~15–20 new tests)
+### Differential test plan (~12–16 new tests)
 
-**Table section tests:**
-- Empty table section (count=0) → empty vec
-- Single table (anyfunc, limits with/without max)
-- Invalid elem_type → error
-- count > 1 → error (MVP constraint) — *or* defer MVP validation; just decode
+**Init expression tests:**
+- i32.const + end → InitExpr with I32 value
+- i64.const + end → InitExpr with I64 value
+- f32.const + end → InitExpr with F32 value
+- f64.const + end → InitExpr with F64 value
+- get_global + end → InitExpr with global index
+- Missing end byte → error
+- Invalid opcode in init_expr → error
+- Multiple instructions before end → error (only one allowed)
+
+**Global section tests:**
+- Empty global section (count=0) → empty vec
+- Single mutable i32 global with i32.const init
+- Single immutable i64 global with i64.const init
+- Multiple globals with mixed types
+- Global with get_global init
+- Invalid value type in global_type → error
 - Truncated / trailing bytes → error
-
-**Memory section tests:**
-- Empty memory section (count=0) → empty vec
-- Single memory (limits with/without max)
-- count > 1 → error (MVP constraint) — *or* defer
-- Truncated / trailing bytes → error
-
-**Export section tests:**
-- Empty export section (count=0) → empty vec
-- Single function export
-- Multiple mixed exports (function, table, memory, global)
-- Invalid kind byte → error
-- Truncated name / payload → error
-- Trailing bytes → error
-
-**Start section tests:**
-- Valid start index (small, large values)
-- Trailing bytes → error
-- Empty payload → error (truncated)

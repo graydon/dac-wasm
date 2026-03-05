@@ -14,3 +14,5 @@ pub mod decode_table;
 pub mod decode_memory;
 pub mod decode_export;
 pub mod decode_start;
+pub mod decode_init_expr;
+pub mod decode_global;
