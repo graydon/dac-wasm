@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 42)
+## Current State (as of iteration 44)
 
-**520 differential tests pass across 42 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete. WAT call_indirect is tested end-to-end (iter 42: basic dispatch, OOB, recursive fib). The weakest areas are: (1) `exec.rs` at 452–494 lines still needs splitting, (2) WAT only supports flat instruction syntax — no folded s-expressions, no `(type N)` syntax for `call_indirect`, (3) validation/type-checking not started.
+**533 differential tests pass across 44 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete, including `call_indirect (type N)` syntax (iter 43) and WAT folded s-expressions (iter 44). The folded form `(i32.add (i32.const 1) (i32.const 2))` is now fully supported, along with folded `block`, `loop`, `if/then/else`, mixed flat+folded, and folded init expressions. The biggest remaining gap is name resolution (`$name` → index). Secondary gaps: `exec.rs` still over target (452–494 lines).
 
 ## Project Structure
 
@@ -14,11 +14,11 @@
 
 | Crate | Files | Lines |
 |-------|-------|-------|
-| w1 | 47 | 5,851 |
-| w2 | 46 | 5,943 |
-| w3 | 48 | 5,990 |
-| tests | 54 | 10,439 |
-| **Total** | **195** | **28,223** |
+| w1 | 47 | 5,865 |
+| w2 | 46 | 5,950 |
+| w3 | 48 | 6,001 |
+| tests | 54 | 10,452 |
+| **Total** | **195** | **28,268** |
 
 ### Completed Iterations
 
@@ -66,6 +66,8 @@
 | 40 | WAT→execution bridge (10 end-to-end tests) | 503 |
 | 41 | Extended WAT exec tests (select, drop, br_table, memory, conversions, traps) | 515 |
 | 42 | WAT call_indirect tests (dispatch table, OOB, recursive fib) | 520 |
+| 43 | `call_indirect (type N)` syntax in all 3 instruction parsers | 521 |
+| 44 | WAT folded s-expressions + folded init expressions | 533 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
@@ -102,16 +104,32 @@ Each crate has 46–48 source files in `src/`:
 - [x] Function/memory/table/global import resolution
 - [x] Host function calls, multi-module linking
 
-### WAT Text Format (COMPLETE — flat syntax only)
+### WAT Text Format
 - [x] Lexer, type parser, instruction parser, module parser
 - [x] WAT→execution bridge (parsed_instructions flow)
 - [x] call_indirect end-to-end tested (iter 42)
-- [ ] **Folded s-expressions** — e.g. `(i32.add (i32.const 1) (i32.const 2))` — NOT supported
-- [ ] **`call_indirect (type N)` syntax** — currently only `call_indirect N` (bare index)
-- [ ] **Named identifiers** ($name references) — NOT supported (indices only)
+- [x] `call_indirect (type N)` syntax (iter 43)
+- [x] **Folded s-expressions** — e.g. `(i32.add (i32.const 1) (i32.const 2))` (iter 44)
+- [x] **Folded init expressions** — e.g. `(global (mut i32) (i32.const 0))` (iter 44)
+- [x] Start function parsing (`(start N)` in module parser, tested in parse tests)
+- [ ] **Named identifiers** (`$name` references → numeric indices) — NOT supported (indices only)
+- [ ] **Start function WAT execution test** — parsing works but no end-to-end run_start test via WAT
+
+### Multi-value Returns
+- Not an MVP-1.0 requirement (post-MVP extension); runtime already handles N-ary results via `Vec<Value>` / `return_arity`, so structural support exists if needed later.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
+
+## Gap Analysis
+
+| Gap | Impact | Effort | Notes |
+|-----|--------|--------|-------|
+| Name resolution (`$name` → index) | **High** — biggest WAT usability gap; module parser already skips `$id` tokens but discards them | Medium — add a name map per namespace (func/type/local/global/memory/table) during parse, resolve references in a second pass or inline | Touches `wat_parse_module.rs`, `wat_parse_fields.rs`, `wat_parse_instr.rs` |
+| exec.rs refactor | **Low** (hygiene) — 452–494 lines, over 400-line target | Small — extract `call_function()` + stack helpers → `exec_call.rs` | Deferred twice; no behavior change |
+| WAT start-function execution test | **Low** — parsing already works, just missing e2e coverage | Tiny — one test in `test_wat_exec.rs` | |
+| More WAT stress tests | **Low-Medium** — current 39 WAT exec tests cover basics + folded but miss nested blocks, multi-function interplay, complex globals | Small per test | |
+| Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
 
 ## Files Over Target
 
@@ -125,11 +143,11 @@ Each crate has 46–48 source files in `src/`:
 ### Acceptable (declarative enums/tables)
 | File | Lines | Reason |
 |------|-------|--------|
-| w3/src/instruction.rs | ~522 | Instruction enum + parse — inherently large |
-| w2/src/instruction.rs | ~511 | Same |
-| w1/src/opcode.rs | ~401 | Opcode constant table |
-| w2/src/opcode.rs | ~404 | Same |
-| w3/src/opcode.rs | ~400 | Same |
+| w3/src/instruction.rs | 522 | Instruction enum + parse — inherently large |
+| w2/src/instruction.rs | 511 | Same |
+| w2/src/opcode.rs | 404 | Opcode constant table |
+| w1/src/opcode.rs | 401 | Same |
+| w3/src/opcode.rs | 400 | Same |
 
 ### Borderline (>250 lines, monitor)
 | File | Lines |
@@ -140,20 +158,14 @@ Each crate has 46–48 source files in `src/`:
 | w1/src/wat_parse_fields.rs | 280 |
 | w1/src/vm_link.rs | 280 |
 | w1/src/exec_control.rs | 279 |
+| w1/src/wat_parse_instr.rs | 260 |
 | w3/src/wat_parse_fields.rs | 258 |
 
-## Next Task: iter 43 — Refactor exec.rs → extract exec_call.rs
+## Next Task: iter 45 — survey needed
 
-**Rationale:** `exec.rs` has been over the 400-line target since iter 39, now at 452–494 lines across all 3 crates. Two prior refactors (iter 28: exec_control.rs, iter 39: vm_link.rs) reduced it but it grew back. The `call_function()` method plus associated stack/frame helpers are a natural extraction boundary — they form a self-contained calling-convention unit separate from the instruction dispatch loop.
-
-**Scope:** Pure structural refactor. Extract `call_function()` and any helper methods it depends on (stack push/pop helpers, host-func dispatch) into `exec_call.rs` in all 3 crates. Zero behavior change, zero new tests. Target: `exec.rs` under 350 lines after extraction.
-
-**Files to touch:**
-- `w1/src/exec.rs` (452 → ~330)
-- `w2/src/exec.rs` (494 → ~350)
-- `w3/src/exec.rs` (494 → ~350)
-- `w1/src/exec_call.rs` (NEW, ~120)
-- `w2/src/exec_call.rs` (NEW, ~140)
-- `w3/src/exec_call.rs` (NEW, ~140)
-- `w1/src/lib.rs`, `w2/src/lib.rs`, `w3/src/lib.rs` (add `mod exec_call;`)
+Run survey to determine highest-value next task. Top candidates:
+- **Name resolution** (`$name` → index) — biggest remaining WAT usability gap
+- **exec.rs refactor** — still over target at 452-494 lines
+- **WAT start-function execution test** — tiny gap
+- **More stress tests** — improve coverage
 

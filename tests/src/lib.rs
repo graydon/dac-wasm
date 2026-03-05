@@ -106,3 +106,5 @@ mod test_wat_exec;
 mod test_wat_exec_ext;
 #[cfg(test)]
 mod test_wat_call_indirect;
+#[cfg(test)]
+mod test_wat_folded;

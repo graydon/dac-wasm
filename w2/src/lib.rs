@@ -46,5 +46,6 @@ pub mod wat_lexer;
 pub mod wat_parse_types;
 pub mod wat_parse_instr_num;
 pub mod wat_parse_instr;
+pub mod wat_parse_fold;
 pub mod wat_parse_fields;
 pub mod wat_parse_module;

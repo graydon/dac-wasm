@@ -9,7 +9,7 @@ fn err(msg: &str) -> DecodeError { DecodeError::Other(msg.into()) }
 pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), DecodeError> {
     if tokens.is_empty() { return Err(err("expected instruction, got end of tokens")); }
     match &tokens[0] {
-        Token::Keyword(kw) => dispatch(kw, &tokens[1..]),
+        Token::Keyword(kw) => dispatch_total(kw, &tokens[1..]),
         _ => Err(err("expected keyword for instruction")),
     }
 }
@@ -19,6 +19,12 @@ pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize),
     let mut pos = 0;
     while pos < tokens.len() {
         if tokens[pos] == Token::RParen { break; }
+        if tokens[pos] == Token::LParen {
+            let (instrs, consumed) = crate::wat_parse_fold::parse_folded(&tokens[pos..])?;
+            out.extend(instrs);
+            pos += consumed;
+            continue;
+        }
         let (instr, consumed) = parse_instruction(&tokens[pos..])?;
         out.push(instr);
         pos += consumed;
@@ -69,7 +75,7 @@ fn read_memarg(rest: &[Token], natural: u32) -> (MemArg, usize) {
     (MemArg { align, offset }, eaten)
 }
 
-fn parse_block_type(rest: &[Token]) -> (BlockType, usize) {
+pub fn parse_block_type(rest: &[Token]) -> (BlockType, usize) {
     // (result <valtype>)
     if rest.len() >= 4 {
         if let (Token::LParen, Token::Keyword(k), Token::RParen) =
@@ -103,9 +109,16 @@ fn next_u32(rest: &[Token]) -> Result<u32, DecodeError> {
     }
 }
 
-/// Central dispatch: `kw` is the keyword text, `rest` is tokens after it.
-/// Returns (Instruction, total_tokens_consumed) where total includes the keyword.
-fn dispatch(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+/// Public dispatch for folded expressions: returns (Instruction, tokens_consumed_from_rest)
+/// where the count does NOT include the keyword itself.
+pub fn dispatch_kw(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
+    let (inst, total) = dispatch_total(kw, rest)?;
+    Ok((inst, total - 1))
+}
+
+/// Internal dispatch: `kw` is the keyword text, `rest` is tokens after it.
+/// Returns (Instruction, total_tokens_consumed) where total INCLUDES the keyword.
+fn dispatch_total(kw: &str, rest: &[Token]) -> Result<(Instruction, usize), DecodeError> {
     // A. simple keyword ops (numeric/cmp/conv)
     if let Some(inst) = keyword_to_instruction(kw) { return Ok((inst, 1)); }
 

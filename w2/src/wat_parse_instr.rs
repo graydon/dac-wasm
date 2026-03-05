@@ -16,7 +16,7 @@ fn read_u32(tokens: &[Token]) -> Result<u32, DecodeError> {
     match tokens.first() { Some(Token::UnsignedInt(n)) => Ok(*n as u32), _ => Err(err("expected u32")) }
 }
 
-fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
+pub(crate) fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
     // (result <valtype>)
     if tokens.len() >= 4 {
         if let (Token::LParen, Token::Keyword(k), Token::RParen) =
@@ -176,16 +176,25 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
 }
 
 /// Parse zero or more instructions, stopping at end-of-slice or RParen.
+/// Handles both flat keyword instructions and folded `(op ...)` s-expressions.
 pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
     let mut pos = 0;
     let mut out = Vec::new();
     while pos < tokens.len() {
-        if matches!(tokens.get(pos), Some(Token::RParen)) {
-            break;
+        match tokens.get(pos) {
+            Some(Token::RParen) => break,
+            Some(Token::LParen) => {
+                let (instrs, n) = crate::wat_parse_fold::parse_folded(&tokens[pos..])?;
+                out.extend(instrs);
+                pos += n;
+            }
+            Some(Token::Keyword(_)) => {
+                let (instr, n) = parse_instruction(&tokens[pos..])?;
+                out.push(instr);
+                pos += n;
+            }
+            _ => break,
         }
-        let (instr, n) = parse_instruction(&tokens[pos..])?;
-        out.push(instr);
-        pos += n;
     }
     Ok((out, pos))
 }

@@ -17,7 +17,17 @@ fn err(msg: &str) -> DecodeError {
 
 /// Parse an init expression from tokens: e.g. `i32.const 42` or `global.get 0`.
 pub fn parse_init_expr(tokens: &[Token], pos: &mut usize) -> Result<InitExpr, DecodeError> {
-    match tokens.get(*pos) {
+    // Handle folded form: (i32.const 0)
+    let mut closes = 0u32;
+    if matches!(tokens.get(*pos), Some(Token::LParen)) {
+        *pos += 1; closes += 1;
+        // Also handle (offset (i32.const 0))
+        if matches!(tokens.get(*pos), Some(Token::Keyword(k)) if k == "offset") {
+            *pos += 1;
+            if matches!(tokens.get(*pos), Some(Token::LParen)) { *pos += 1; closes += 1; }
+        }
+    }
+    let result = match tokens.get(*pos) {
         Some(Token::Keyword(k)) => match k.as_str() {
             "i32.const" => {
                 *pos += 1;
@@ -47,7 +57,15 @@ pub fn parse_init_expr(tokens: &[Token], pos: &mut usize) -> Result<InitExpr, De
             _ => Err(err(&format!("unexpected init expr keyword: {k}"))),
         },
         _ => Err(err("expected init expression")),
+    };
+    let expr = result?;
+    for _ in 0..closes {
+        match tokens.get(*pos) {
+            Some(Token::RParen) => { *pos += 1; }
+            _ => return Err(err("expected ')' after init expr")),
+        }
     }
+    Ok(expr)
 }
 
 fn parse_u32(tokens: &[Token], pos: &mut usize) -> Result<u32, DecodeError> {

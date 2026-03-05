@@ -8,7 +8,7 @@ fn err(msg: &str) -> DecodeError {
     DecodeError::Other(msg.to_string())
 }
 
-fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
+pub(crate) fn parse_block_type(tokens: &[Token]) -> (BlockType, usize) {
     // (result <valtype>)
     if tokens.len() >= 4 {
         if let (Token::LParen, Token::Keyword(k), Token::RParen) =
@@ -244,17 +244,25 @@ pub fn parse_instruction(tokens: &[Token]) -> Result<(Instruction, usize), Decod
 
 /// Parse as many instructions as possible from `tokens`.
 /// Stops at end-of-slice or a non-instruction token (e.g. RParen).
+/// Handles both flat instructions and folded s-expressions.
 pub fn parse_instructions(tokens: &[Token]) -> Result<(Vec<Instruction>, usize), DecodeError> {
+    use crate::wat_parse_fold::parse_folded;
     let mut result = Vec::new();
     let mut pos = 0;
     while pos < tokens.len() {
         match tokens.get(pos) {
-            Some(Token::Keyword(_)) => {}
+            Some(Token::Keyword(_)) => {
+                let (instr, n) = parse_instruction(&tokens[pos..])?;
+                result.push(instr);
+                pos += n;
+            }
+            Some(Token::LParen) => {
+                let (instrs, n) = parse_folded(&tokens[pos..])?;
+                result.extend(instrs);
+                pos += n;
+            }
             _ => break,
         }
-        let (instr, n) = parse_instruction(&tokens[pos..])?;
-        result.push(instr);
-        pos += n;
     }
     Ok((result, pos))
 }

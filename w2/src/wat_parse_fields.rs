@@ -67,8 +67,13 @@ fn read_init_value(tokens: &[Token], pos: usize) -> Result<(InitExpr, usize), De
 }
 pub fn parse_init_expr(tokens: &[Token]) -> Result<(InitExpr, usize), DecodeError> {
     let w = is_lparen_kw(tokens, 0, "offset");
-    let (expr, mut p) = read_init_value(tokens, if w { 2 } else { 0 })?;
-    if w { p = expect_rparen(tokens, p)?; }
+    // Check for folded form: (i32.const 0) — LParen then keyword that is an init expr
+    let folded = !w && matches!(tokens.first(), Some(Token::LParen))
+        && matches!(tokens.get(1), Some(Token::Keyword(k))
+            if k.ends_with(".const") || k == "global.get");
+    let start = if w { 2 } else if folded { 1 } else { 0 };
+    let (expr, mut p) = read_init_value(tokens, start)?;
+    if w || folded { p = expect_rparen(tokens, p)?; }
     Ok((expr, p))
 }
 pub fn parse_type_field(tokens: &[Token], m: &mut Module) -> Result<usize, DecodeError> {
