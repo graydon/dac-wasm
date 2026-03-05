@@ -40,3 +40,4 @@ pub mod exec_conv;
 pub mod exec_mem;
 pub mod wat_lex_impl;
 pub mod wat_lexer;
+pub mod wat_parse_types;

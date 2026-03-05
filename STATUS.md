@@ -6,9 +6,9 @@
 - **tests**: Differential test crate that compares outputs across all three implementations
 - **spec/**: Reference spec documents (MVP.md, BinaryEncoding.md, Modules.md, Semantics.md, etc.)
 
-## Current State (as of commit 07e74bb on dev branch)
+## Current State (as of iteration 35)
 
-**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete.** 423 differential tests pass across 34 iterations. Each crate (w1/w2/w3) has 38 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, full import resolution (function, memory, table, global), host function callback support, and multi-module linking are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`. Host functions are invoked via `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callbacks registered on the `Vm`. The `Vm::add_module()` API provides ergonomic multi-module linking by automatically resolving imports from previously-registered modules' exports. Randomized fuzz tests now exercise i32/i64 arithmetic and f32/f64 float ops with random and edge-case inputs, catching div-by-zero, MIN/-1 overflow, shift masking, NaN propagation, signed-zero semantics, infinity arithmetic, and min/max-with-NaN across all three implementations. Memory growth edge-case differential tests cover grow-to-max, grow-failure (-1), boundary access at exact page edges, and multi-page grow sequences.
+**All binary decoding, runtime data structures, module instantiation, and execution of ALL ~172 MVP instruction variants are complete. WAT lexer/tokenizer added.** 439 differential tests pass across 35 iterations. Each crate (w1/w2/w3) has 40 source files. Every variant in the `Instruction` enum is dispatched in `execute_frame()` — the `_ =>` catch-all arm is unreachable for the current instruction set. Call stack depth guards, start function invocation, full import resolution (function, memory, table, global), host function callback support, and multi-module linking are now implemented and tested. The execution engine has been refactored: control flow dispatch (Block/Loop/If/Else/End/Br/BrIf/BrTable + helpers) now lives in `exec_control.rs`. Host functions are invoked via `HostFunc = Box<dyn Fn(&[Value]) -> Result<Vec<Value>, Trap>>` callbacks registered on the `Vm`. The `Vm::add_module()` API provides ergonomic multi-module linking by automatically resolving imports from previously-registered modules' exports. Randomized fuzz tests now exercise i32/i64 arithmetic and f32/f64 float ops with random and edge-case inputs, catching div-by-zero, MIN/-1 overflow, shift masking, NaN propagation, signed-zero semantics, infinity arithmetic, and min/max-with-NaN across all three implementations. Memory growth edge-case differential tests cover grow-to-max, grow-failure (-1), boundary access at exact page edges, and multi-page grow sequences. WAT text format support has begun: a full lexer/tokenizer (`tokenize()` function) produces `Token` variants (LParen, RParen, Keyword, UnsignedInt, SignedInt, Float, Inf, Nan, NanPayload, Str, Id, Reserved) from WAT source text. No parser exists yet — tokens cannot yet be parsed into a Module.
 
 ### Completed Iterations
 
@@ -48,10 +48,11 @@
 | 32 | Randomized differential fuzz tests for i32/i64 ops: random inputs for div/rem (zero divisor, MIN/-1 overflow), shift (mask edge values), rotl/rotr, clz/ctz/popcnt across w1/w2/w3. 5 new tests. | `test_fuzz_int.rs` | 408 |
 | 33 | Float edge-case + NaN differential fuzz tests: f32/f64 NaN propagation (add/mul/div/sqrt), min/max with NaN, signed-zero arithmetic, infinity edge cases, randomized f32 arithmetic with LFSR-generated inputs. 9 new tests. | `test_fuzz_float.rs` | 417 |
 | 34 | Memory growth edge-case differential tests: grow-to-max pages, grow-failure returns -1, boundary access at exact page edges, multi-page grow sequences. 6 new tests. | `test_fuzz_memory.rs` | 423 |
+| 35 | WAT lexer/tokenizer: `tokenize()` function producing Token enum (LParen, RParen, Keyword, UnsignedInt, SignedInt, Float, Inf, Nan, NanPayload, Str, Id, Reserved). Each crate splits helpers differently (w1: wat_lex_impl, w2: wat_lex_helpers, w3: wat_lex_num + wat_lex_str). 16 new tests. | `wat_lexer.rs`, `wat_lex_impl.rs` / `wat_lex_helpers.rs` / `wat_lex_num.rs` + `wat_lex_str.rs` | 439 |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 38 source files in `src/`:
+Each crate has 40–41 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -62,6 +63,7 @@ Each crate has 38 source files in `src/`:
 - **Runtime store & instances**: `store.rs`, `func_instance.rs`, `module_instance.rs`
 - **Instantiation**: `instantiate.rs`
 - **Execution engine**: `exec.rs`, `exec_control.rs`, `exec_i32.rs`, `exec_i64.rs`, `exec_f32.rs`, `exec_f64.rs`, `exec_conv.rs`, `exec_mem.rs`
+- **WAT lexer**: `wat_lexer.rs` + helpers (w1: `wat_lex_impl.rs`, w2: `wat_lex_helpers.rs`, w3: `wat_lex_num.rs` + `wat_lex_str.rs`)
 - **Entry point**: `lib.rs`
 
 ### Key Types
@@ -136,6 +138,12 @@ Each crate has 38 source files in `src/`:
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
 
+### WAT Text Format (IN PROGRESS)
+- [x] **Lexer/tokenizer** (iter 35): `tokenize()` → `Vec<Token>` — LParen, RParen, Keyword, UnsignedInt, SignedInt, Float, Inf, Nan, NanPayload, Str, Id, Reserved
+- [ ] **Type parser** (iter 36 — planned): parse value types (i32/i64/f32/f64), function types `(func (param ...) (result ...))`, limits, memory/table/global types from token streams
+- [ ] **Instruction parser**: parse instruction sequences from tokens into `Vec<Instruction>`
+- [ ] **Module parser**: parse full `(module ...)` WAT into `Module` struct
+
 ## Comprehensive Gap Analysis
 
 ### Bugs / Hardening
@@ -176,12 +184,13 @@ Each crate has 38 source files in `src/`:
 | w2/src/exec_i32.rs | 244 | Borderline. Fine for now. |
 | w3/src/exec_i32.rs | 216 | Fine. |
 
-**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Iterations 30–31 (host functions + multi-module linking) grew exec.rs to 606–769 lines. Control flow dispatch is now in exec_control.rs (279–307 lines). w2/src/exec.rs is now at 769 lines; further extraction (e.g., host dispatch or module-linking logic) is warranted. Total source: 14,221 lines across all three crates (unchanged in iters 32–34 — tests only).
+**Note**: The iter 28 split of `exec.rs` → `exec.rs` + `exec_control.rs` reduced exec.rs from ~726–769 lines to ~553–609 lines across crates. Iterations 30–31 (host functions + multi-module linking) grew exec.rs to 606–769 lines. Control flow dispatch is now in exec_control.rs (279–307 lines). w2/src/exec.rs is now at 769 lines; further extraction (e.g., host dispatch or module-linking logic) is warranted. Total source: ~15,339 lines across all three crates (grew ~1,118 lines in iter 35 for the WAT lexer).
 
 ## Next Steps Priority
 
-1. **Control flow depth/nesting tests** — deeply nested blocks (>10 levels), BrTable with many targets, Br targeting outer labels from nested loops, if/else with complex block types
-2. **Conversion edge cases** — trunc of float values near integer boundary limits (e.g., f64→i32 trunc of 2147483647.999...), NaN/infinity trunc traps, demote/promote round-trip precision
-3. **Randomized conversion ops** — fuzz differential tests for wrap/extend/trunc/convert/demote/promote/reinterpret with random and boundary inputs
-4. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
+1. **WAT type parser** (iter 36) — parse value types, function types `(func (param ...) (result ...))`, limits, memory/table/global types from token streams. New file: `wat_parse_types.rs` per crate.
+2. **WAT instruction parser** (iter 37) — parse instruction sequences from tokens into `Vec<Instruction>`. New file: `wat_parse_instr.rs` per crate.
+3. **WAT module parser** (iter 38-39) — parse full `(module ...)` WAT into `Module` struct. New file: `wat_parse_module.rs` per crate.
+4. **Control flow depth/nesting tests** — deeply nested blocks (>10 levels), BrTable with many targets, Br targeting outer labels from nested loops, if/else with complex block types
+5. **Validation / type checking pass** — single-pass pre-execution type checking of instruction sequences
 
