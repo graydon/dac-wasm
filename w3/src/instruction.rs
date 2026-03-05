@@ -282,7 +282,12 @@ pub fn parse_instructions(code: &[u8]) -> Result<Vec<Instruction>, DecodeError> 
             }
             Opcode::CallIndirect => {
                 let idx = reader.read_varuint32()?;
-                let _reserved = reader.read_varuint1()?;
+                let reserved = reader.read_byte()?;
+                if reserved != 0x00 {
+                    return Err(DecodeError::Other(
+                        "call_indirect reserved byte must be 0x00".into(),
+                    ));
+                }
                 Instruction::CallIndirect(idx)
             }
 
@@ -326,11 +331,21 @@ pub fn parse_instructions(code: &[u8]) -> Result<Vec<Instruction>, DecodeError> 
 
             // Memory control
             Opcode::CurrentMemory => {
-                let _reserved = reader.read_varuint1()?;
+                let reserved = reader.read_byte()?;
+                if reserved != 0x00 {
+                    return Err(DecodeError::Other(
+                        "current_memory reserved byte must be 0x00".into(),
+                    ));
+                }
                 Instruction::CurrentMemory
             }
             Opcode::GrowMemory => {
-                let _reserved = reader.read_varuint1()?;
+                let reserved = reader.read_byte()?;
+                if reserved != 0x00 {
+                    return Err(DecodeError::Other(
+                        "grow_memory reserved byte must be 0x00".into(),
+                    ));
+                }
                 Instruction::GrowMemory
             }
 

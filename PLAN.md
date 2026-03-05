@@ -58,6 +58,10 @@ Your strategy for implementation will be to run in a loop:
      Make sure you set the author to your own model name and disable GPG signing
      of the commit.
 
+  8. Re-read PLAN.md and inject it into your context. You should always have
+     a copy of PLAN.md near at hand in your context so you do not forget it
+     when you compact or summarize the conversation.
+
 You should continue to do this loop until you have completed the spec. You are
 not to use any other crates besides the rust standard library. You are not
 allowed access to the existing webassembly testsuite. You are to use no other
