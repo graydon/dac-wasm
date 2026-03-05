@@ -113,4 +113,6 @@ mod test_wat_names;
 #[cfg(test)]
 mod test_wat_labels;
 #[cfg(test)]
+mod test_wat_inline_export;
+#[cfg(test)]
 mod test_wat_stress;
