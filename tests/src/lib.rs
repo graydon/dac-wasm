@@ -175,4 +175,6 @@ mod test_i32_arith_wat;
 #[cfg(test)]
 mod test_float_arith_wat;
 #[cfg(test)]
+mod test_float_cmp;
+#[cfg(test)]
 mod test_mem_width;
