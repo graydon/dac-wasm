@@ -200,3 +200,5 @@ mod test_random_stress2;
 mod test_table_dispatch;
 #[cfg(test)]
 mod test_linking2;
+#[cfg(test)]
+mod test_reinterpret;
