@@ -175,6 +175,8 @@ mod test_programs;
 #[cfg(test)]
 mod test_programs2;
 #[cfg(test)]
+mod test_programs3;
+#[cfg(test)]
 mod test_global_wat;
 #[cfg(test)]
 mod test_control_flow;
