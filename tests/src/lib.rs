@@ -212,3 +212,5 @@ mod test_f32_compute;
 mod test_stack_expr;
 #[cfg(test)]
 mod test_inline_wat;
+#[cfg(test)]
+mod test_nan_propagation;
