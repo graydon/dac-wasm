@@ -158,3 +158,5 @@ mod test_conv_edge;
 mod test_misc_edge;
 #[cfg(test)]
 mod test_i64_wat;
+#[cfg(test)]
+mod test_programs;
