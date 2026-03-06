@@ -142,3 +142,5 @@ mod test_br_table_edge;
 mod test_data_oob;
 #[cfg(test)]
 mod test_elem_oob;
+#[cfg(test)]
+mod test_call_indirect_edge;
