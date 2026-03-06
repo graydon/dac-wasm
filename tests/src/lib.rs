@@ -138,3 +138,5 @@ mod test_trunc_boundary;
 mod test_wat_errors;
 #[cfg(test)]
 mod test_br_table_edge;
+#[cfg(test)]
+mod test_data_oob;
