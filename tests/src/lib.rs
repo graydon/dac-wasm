@@ -189,6 +189,8 @@ mod test_mem_width;
 #[cfg(test)]
 mod test_random_stress;
 #[cfg(test)]
+mod test_random_stress2;
+#[cfg(test)]
 mod test_table_dispatch;
 #[cfg(test)]
 mod test_linking2;
