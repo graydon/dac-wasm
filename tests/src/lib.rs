@@ -210,3 +210,5 @@ mod test_data_segment_wat;
 mod test_f32_compute;
 #[cfg(test)]
 mod test_stack_expr;
+#[cfg(test)]
+mod test_inline_wat;
