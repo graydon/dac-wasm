@@ -131,4 +131,6 @@ mod test_wat_linking;
 #[cfg(test)]
 mod test_wat_named_exports;
 #[cfg(test)]
+mod test_wat_host_func;
+#[cfg(test)]
 mod test_trunc_boundary;
