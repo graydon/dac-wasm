@@ -163,4 +163,6 @@ mod test_i64_bitwise;
 #[cfg(test)]
 mod test_bitwise;
 #[cfg(test)]
+mod test_i32_cmp;
+#[cfg(test)]
 mod test_programs;
