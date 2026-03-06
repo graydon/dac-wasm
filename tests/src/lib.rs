@@ -151,6 +151,8 @@ mod test_memory_grow_edge;
 #[cfg(test)]
 mod test_float_special;
 #[cfg(test)]
+mod test_float_mem;
+#[cfg(test)]
 mod test_conv_edge;
 #[cfg(test)]
 mod test_misc_edge;
