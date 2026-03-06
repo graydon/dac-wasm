@@ -136,3 +136,5 @@ mod test_wat_host_func;
 mod test_trunc_boundary;
 #[cfg(test)]
 mod test_wat_errors;
+#[cfg(test)]
+mod test_br_table_edge;
