@@ -216,3 +216,5 @@ mod test_stack_expr;
 mod test_inline_wat;
 #[cfg(test)]
 mod test_nan_propagation;
+#[cfg(test)]
+mod test_nested_loops;
