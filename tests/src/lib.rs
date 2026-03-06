@@ -159,6 +159,8 @@ mod test_misc_edge;
 #[cfg(test)]
 mod test_i64_wat;
 #[cfg(test)]
+mod test_i64_bitwise;
+#[cfg(test)]
 mod test_bitwise;
 #[cfg(test)]
 mod test_programs;
