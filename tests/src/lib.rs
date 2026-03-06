@@ -177,6 +177,8 @@ mod test_control_flow;
 #[cfg(test)]
 mod test_i32_arith_wat;
 #[cfg(test)]
+mod test_i64_arith_edge;
+#[cfg(test)]
 mod test_float_arith_wat;
 #[cfg(test)]
 mod test_float_cmp;
