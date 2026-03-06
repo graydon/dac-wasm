@@ -150,3 +150,5 @@ mod test_trap_edge;
 mod test_memory_grow_edge;
 #[cfg(test)]
 mod test_float_special;
+#[cfg(test)]
+mod test_misc_edge;
