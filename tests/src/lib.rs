@@ -140,3 +140,5 @@ mod test_wat_errors;
 mod test_br_table_edge;
 #[cfg(test)]
 mod test_data_oob;
+#[cfg(test)]
+mod test_elem_oob;
