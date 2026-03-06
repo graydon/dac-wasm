@@ -155,6 +155,8 @@ mod test_float_mem;
 #[cfg(test)]
 mod test_conv_edge;
 #[cfg(test)]
+mod test_conv_trap;
+#[cfg(test)]
 mod test_misc_edge;
 #[cfg(test)]
 mod test_i64_wat;
