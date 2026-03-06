@@ -148,3 +148,5 @@ mod test_call_indirect_edge;
 mod test_trap_edge;
 #[cfg(test)]
 mod test_memory_grow_edge;
+#[cfg(test)]
+mod test_float_special;
