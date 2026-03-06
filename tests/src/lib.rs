@@ -202,3 +202,5 @@ mod test_table_dispatch;
 mod test_linking2;
 #[cfg(test)]
 mod test_reinterpret;
+#[cfg(test)]
+mod test_multi_export;
