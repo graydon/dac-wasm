@@ -181,6 +181,8 @@ mod test_global_wat;
 #[cfg(test)]
 mod test_control_flow;
 #[cfg(test)]
+mod test_br_table;
+#[cfg(test)]
 mod test_i32_arith_wat;
 #[cfg(test)]
 mod test_i64_arith_edge;
