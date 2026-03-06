@@ -178,3 +178,5 @@ mod test_float_arith_wat;
 mod test_float_cmp;
 #[cfg(test)]
 mod test_mem_width;
+#[cfg(test)]
+mod test_random_stress;

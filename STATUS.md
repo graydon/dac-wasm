@@ -1,8 +1,8 @@
 # STATUS — WebAssembly MVP Interpreter
 
-## Current State (as of iteration 58)
+## Current State (as of iteration 82)
 
-**620 differential tests pass across 58 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete. The interpreter is functionally complete for the WebAssembly MVP. Recent work (iters 50–58) focused on file splitting, WAT feature coverage (data/element segments, trunc boundaries, comments/hex, inline imports, inline exports, integration tests, named exports, cross-module linking). Remaining work: a second round of file splitting (14 non-declarative files still over 200 lines), optional validation, and minor cleanup.
+**792 differential tests pass across 82 iterations.** All binary decoding, runtime, module instantiation, execution of all ~172 MVP instructions, and the full WAT pipeline (lex → parse types → parse instructions → parse module → execute) are complete. The interpreter is functionally complete for the WebAssembly MVP. Iterations 59–82 added extensive edge-case and coverage tests: WAT error rejection, br_table edge cases, data/element OOB, call_indirect edges, trap edges, memory grow edges, float special values, float memory round-trips, conversion edges, miscellaneous edge cases, i64 WAT tests, i64 bitwise ops, general bitwise ops, i32 comparisons, end-to-end programs, global WAT tests, control flow tests, i32 arithmetic WAT, float arithmetic WAT, float comparisons, and memory width tests. All source crate files (w1/w2/w3) are under 200 lines except declarative instruction/opcode enums.
 
 ## Project Structure
 
@@ -14,11 +14,11 @@
 
 | Crate | Files | Lines |
 |-------|-------|-------|
-| w1 | 53 | 6,454 |
-| w2 | 53 | 6,707 |
-| w3 | 58 | 6,684 |
-| tests | 67 | 12,397 |
-| **Total** | **231** | **32,242** |
+| w1 | 57 | 6,475 |
+| w2 | 59 | 6,818 |
+| w3 | 62 | 6,775 |
+| tests | 90 | 15,670 |
+| **Total** | **268** | **35,738** |
 
 ### Completed Iterations
 
@@ -82,10 +82,53 @@
 | 56 | WAT integration tests — bubblesort, strlen, accumulator, memcpy | 609 |
 | 57 | Named export/start tests + fix w3 export/start resolution | 615 |
 | 58 | WAT cross-module linking tests | 620 |
+| 59–82 | Edge-case and coverage expansion (see below) | 620→792 |
+
+#### Iterations 59–82 Detail
+
+These iterations added 172 tests across 22 new test modules, covering edge cases and deeper coverage:
+
+- **WAT host functions** (`test_wat_host_func`) — host function integration via WAT
+- **WAT error rejection** (`test_wat_errors`) — malformed WAT is properly rejected
+- **br_table edge cases** (`test_br_table_edge`) — boundary indices, default arm
+- **Data segment OOB** (`test_data_oob`) — out-of-bounds data segment init
+- **Element segment OOB** (`test_elem_oob`) — out-of-bounds element segment init
+- **call_indirect edges** (`test_call_indirect_edge`) — type mismatch, null entries
+- **Trap edge cases** (`test_trap_edge`) — unreachable, div-by-zero, stack overflow
+- **Memory grow edges** (`test_memory_grow_edge`) — grow failures, boundary pages
+- **Float special values** (`test_float_special`) — NaN propagation, -0.0, infinity
+- **Float↔memory round-trips** (`test_float_mem`) — f32/f64 load/store bit-exactness
+- **Conversion edges** (`test_conv_edge`) — trunc/extend/reinterpret boundary values
+- **Miscellaneous edges** (`test_misc_edge`) — select, drop, nop, unreachable combos
+- **i64 WAT tests** (`test_i64_wat`) — i64 operations via WAT text format
+- **i64 bitwise ops** (`test_i64_bitwise`) — and/or/xor/shl/shr/rotl/rotr
+- **General bitwise ops** (`test_bitwise`) — i32 bitwise operations
+- **i32 comparisons** (`test_i32_cmp`) — all i32 comparison operators
+- **End-to-end programs** (`test_programs`) — fibonacci, gcd, factorial, primality, power, memory arrays
+- **Global WAT tests** (`test_global_wat`) — global get/set via WAT
+- **Control flow tests** (`test_control_flow`) — nested blocks, loops, multi-level branches
+- **i32 arithmetic WAT** (`test_i32_arith_wat`) — i32 arithmetic via WAT
+- **Float arithmetic WAT** (`test_float_arith_wat`) — f32/f64 arithmetic via WAT
+- **Float comparisons** (`test_float_cmp`) — f32/f64 comparison operators
+- **Memory width tests** (`test_mem_width`) — load/store 8/16/32-bit widths
+
+### Test Modules (88 modules in tests/src/)
+
+| Category | Modules |
+|----------|---------|
+| Core types | test_value_type, test_values, test_opcode, test_external_kind |
+| Binary decoding | test_leb128, test_module_header, test_sections, test_decode_type, test_decode_function, test_decode_import, test_decode_table, test_decode_memory, test_decode_export, test_decode_start, test_decode_init_expr, test_decode_global, test_decode_element, test_decode_code, test_decode_data |
+| Module/runtime | test_instruction, test_module, test_trap, test_memory, test_global, test_table, test_store, test_module_instance, test_instantiate, test_import, test_import_mem |
+| Execution | test_exec, test_exec_i32, test_exec_i64, test_exec_f32, test_exec_f64, test_exec_conv, test_exec_mem, test_exec_control, test_exec_call, test_exec_runtime |
+| Host/multi-module | test_host_func, test_multi_module |
+| Fuzz | test_fuzz_int, test_fuzz_float, test_fuzz_memory |
+| WAT pipeline | test_wat_lexer, test_wat_parse_types, test_wat_parse_instr, test_wat_parse_module, test_wat_exec, test_wat_exec_ext, test_wat_call_indirect, test_wat_folded, test_wat_names, test_wat_labels, test_wat_inline_export, test_wat_inline_import, test_wat_elem, test_wat_data, test_wat_stress, test_wat_comments_hex, test_wat_integration, test_wat_linking, test_wat_named_exports, test_wat_host_func, test_wat_errors |
+| Edge cases | test_trunc_boundary, test_br_table_edge, test_data_oob, test_elem_oob, test_call_indirect_edge, test_trap_edge, test_memory_grow_edge, test_float_special, test_float_mem, test_conv_edge, test_misc_edge |
+| Coverage expansion | test_i64_wat, test_i64_bitwise, test_bitwise, test_i32_cmp, test_programs, test_global_wat, test_control_flow, test_i32_arith_wat, test_float_arith_wat, test_float_cmp, test_mem_width |
 
 ### Module Structure per Crate (w1/w2/w3)
 
-Each crate has 53–58 source files in `src/`:
+Each crate has 57–62 source files in `src/`:
 - **Types & values**: `types.rs`, `values.rs`, `opcode.rs`
 - **Binary reader**: `binary.rs`, `error.rs`
 - **Header & sections**: `module_header.rs`, `sections.rs`
@@ -139,29 +182,28 @@ Each crate has 53–58 source files in `src/`:
 - [x] **Named exports + start resolution** — iter 57
 - [x] **Cross-module linking** via WAT — iter 58
 
+### Edge Cases & Coverage (COMPLETE — iters 59–82)
+- [x] WAT host functions, WAT error rejection
+- [x] br_table edges, data OOB, element OOB, call_indirect edges
+- [x] Trap edges, memory grow edges
+- [x] Float special values (NaN, -0.0, infinity), float↔memory round-trips
+- [x] Conversion boundary values, miscellaneous instruction edges
+- [x] i64 WAT, i64 bitwise, i32 bitwise, i32 comparisons
+- [x] End-to-end programs (fibonacci, gcd, factorial, primality, power, memory arrays)
+- [x] Global WAT, control flow, i32 arithmetic WAT, float arithmetic WAT, float comparisons, memory widths
+
 ### Multi-value Returns
 - Not an MVP-1.0 requirement (post-MVP extension); runtime already handles N-ary results via `Vec<Value>` / `return_arity`, so structural support exists if needed later.
 
 ### Validation (NOT STARTED)
 - [ ] Single-pass type checking of instruction sequences
 
-## Gap Analysis
+## Source File Size Report (as of iteration 82)
 
-| Gap | Impact | Effort | Notes |
-|-----|--------|--------|-------|
-| File splitting (14 non-declarative files >200 lines) | **High** — PLAN.md requires ~200 lines per module | Medium | Refactor only, no new logic |
-| Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
-| WAT multi-result blocks | **Low** — post-MVP extension | Medium | Runtime already supports N-ary results |
+### Source crates (w1/w2/w3) — all non-declarative files under 200 lines
 
-## Files Over Target (as of iteration 58)
+Only declarative enum/table files exceed 200 lines:
 
-### Must refactor (>300 lines, not declarative)
-| File | Lines | Action |
-|------|-------|--------|
-| w1/src/wat_parse_module.rs | 354 | Split — extract module-field helpers |
-| w2/src/wat_parse_fields.rs | 306 | Split — extract field parsing helpers |
-
-### Acceptable (declarative enums/tables)
 | File | Lines | Reason |
 |------|-------|--------|
 | w3/src/instruction.rs | 522 | Instruction enum + parse — inherently large |
@@ -171,25 +213,43 @@ Each crate has 53–58 source files in `src/`:
 | w3/src/opcode.rs | 400 | Same |
 | w1/src/instruction.rs | 391 | Same |
 
-### Over 200 lines (non-declarative, need splitting)
+### Test files over 200 lines (27 files)
+
 | File | Lines |
 |------|-------|
-| w1/src/wat_parse_module.rs | 354 |
-| w2/src/wat_parse_fields.rs | 306 |
-| w2/src/exec_control.rs | 295 |
-| w2/src/vm_link.rs | 285 |
-| w1/src/vm_link.rs | 280 |
-| w1/src/exec_control.rs | 279 |
-| w3/src/wat_parse_module.rs | 270 |
-| w2/src/wat_lex_helpers.rs | 246 |
-| w2/src/wat_parse_instr.rs | 245 |
-| w2/src/exec_i32.rs | 244 |
-| w1/src/wat_lex_impl.rs | 241 |
-| w3/src/exec_i32.rs | 216 |
-| w3/src/exec_mem.rs | 209 |
-| w3/src/exec_i64.rs | 203 |
+| tests/src/test_leb128.rs | 369 |
+| tests/src/test_instantiate.rs | 330 |
+| tests/src/test_module.rs | 328 |
+| tests/src/test_import_mem.rs | 320 |
+| tests/src/test_multi_module.rs | 317 |
+| tests/src/test_exec_call.rs | 284 |
+| tests/src/test_instruction.rs | 259 |
+| tests/src/test_exec_f32.rs | 249 |
+| tests/src/test_exec_f64.rs | 246 |
+| tests/src/test_module_header.rs | 245 |
+| tests/src/test_global.rs | 245 |
+| tests/src/test_wat_parse_instr.rs | 243 |
+| tests/src/test_module_instance.rs | 236 |
+| tests/src/test_memory.rs | 234 |
+| tests/src/test_host_func.rs | 234 |
+| tests/src/test_decode_init_expr.rs | 232 |
+| tests/src/test_sections.rs | 230 |
+| tests/src/test_wat_stress.rs | 229 |
+| tests/src/test_exec.rs | 226 |
+| tests/src/test_decode_import.rs | 223 |
+| tests/src/test_exec_conv.rs | 222 |
+| tests/src/test_wat_folded.rs | 219 |
+| tests/src/test_store.rs | 217 |
+| tests/src/test_import.rs | 212 |
+| tests/src/test_exec_control.rs | 211 |
+| tests/src/test_fuzz_float.rs | 209 |
+| tests/src/test_table.rs | 202 |
 
-## Next Task: iter 59 — Second file-splitting pass
+## Gap Analysis
 
-Split all 14 non-declarative files over 200 lines to bring them under the 200-line target.
+| Gap | Impact | Effort | Notes |
+|-----|--------|--------|-------|
+| Test file splitting (27 test files >200 lines) | Medium — test files are less critical than source | Medium | Refactor only, no new logic |
+| Validation / type-checking | **Low priority** — out of scope for functional completeness | Large | Not needed for correct execution of valid modules |
+| WAT multi-result blocks | **Low** — post-MVP extension | Medium | Runtime already supports N-ary results |
 
