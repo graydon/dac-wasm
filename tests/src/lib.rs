@@ -144,3 +144,5 @@ mod test_data_oob;
 mod test_elem_oob;
 #[cfg(test)]
 mod test_call_indirect_edge;
+#[cfg(test)]
+mod test_trap_edge;
