@@ -134,3 +134,5 @@ mod test_wat_named_exports;
 mod test_wat_host_func;
 #[cfg(test)]
 mod test_trunc_boundary;
+#[cfg(test)]
+mod test_wat_errors;
