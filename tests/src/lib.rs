@@ -154,3 +154,5 @@ mod test_float_special;
 mod test_conv_edge;
 #[cfg(test)]
 mod test_misc_edge;
+#[cfg(test)]
+mod test_i64_wat;
