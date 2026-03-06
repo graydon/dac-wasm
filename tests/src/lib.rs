@@ -204,3 +204,5 @@ mod test_linking2;
 mod test_reinterpret;
 #[cfg(test)]
 mod test_multi_export;
+#[cfg(test)]
+mod test_data_segment_wat;
