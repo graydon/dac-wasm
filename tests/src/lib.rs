@@ -166,3 +166,5 @@ mod test_bitwise;
 mod test_i32_cmp;
 #[cfg(test)]
 mod test_programs;
+#[cfg(test)]
+mod test_global_wat;
