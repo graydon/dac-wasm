@@ -168,3 +168,5 @@ mod test_i32_cmp;
 mod test_programs;
 #[cfg(test)]
 mod test_global_wat;
+#[cfg(test)]
+mod test_control_flow;
