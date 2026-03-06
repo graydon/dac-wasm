@@ -206,3 +206,5 @@ mod test_reinterpret;
 mod test_multi_export;
 #[cfg(test)]
 mod test_data_segment_wat;
+#[cfg(test)]
+mod test_f32_compute;
