@@ -182,3 +182,5 @@ mod test_float_cmp;
 mod test_mem_width;
 #[cfg(test)]
 mod test_random_stress;
+#[cfg(test)]
+mod test_table_dispatch;
