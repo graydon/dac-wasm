@@ -169,6 +169,8 @@ mod test_i64_cmp;
 #[cfg(test)]
 mod test_programs;
 #[cfg(test)]
+mod test_programs2;
+#[cfg(test)]
 mod test_global_wat;
 #[cfg(test)]
 mod test_control_flow;
